@@ -25,6 +25,11 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DatePicker
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,7 +66,10 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private val PERIODS = listOf("all" to "الكل", "month" to "هذا الشهر", "3m" to "آخر 3 أشهر", "year" to "هذه السنة")
+private val PERIODS = listOf(
+    "all" to "الكل", "zero" to "من آخر تصفير", "month" to "هذا الشهر", "3m" to "آخر 3 أشهر",
+    "year" to "هذه السنة", "custom" to "فترة مخصّصة",
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,6 +83,10 @@ fun StatementScreen(repo: Repo, shop: Shop, who: Balance, onAuthLost: () -> Unit
     var saved by remember { mutableStateOf<SavedPayment?>(null) }
     var saleOpen by remember { mutableStateOf<String?>(null) }
     var pdfBusy by remember { mutableStateOf(false) }
+    // custom period, stored as epoch days so it survives rotation
+    var customFrom by rememberSaveable { mutableStateOf<Long?>(null) }
+    var customTo by rememberSaveable { mutableStateOf<Long?>(null) }
+    var picking by remember { mutableStateOf<String?>(null) } // "from" | "to"
     BackHandler { onClose(changed) }
 
     val l = rememberLoad(who.id, onAuthLost = onAuthLost) { repo.customerStatement(who.id) }
@@ -99,27 +111,73 @@ fun StatementScreen(repo: Repo, shop: Shop, who: Balance, onAuthLost: () -> Unit
         ) {
             PERIODS.forEach { (k, t) -> FilterChip(selected = period == k, onClick = { period = k }, label = { Text(t) }) }
         }
+        if (period == "custom") Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            DateBox("من", customFrom?.let { LocalDate.ofEpochDay(it).format(dateFmt) }, Modifier.weight(1f),
+                onPick = { picking = "from" }, onClear = { customFrom = null })
+            DateBox("إلى", customTo?.let { LocalDate.ofEpochDay(it).format(dateFmt) }, Modifier.weight(1f),
+                onPick = { picking = "to" }, onClear = { customTo = null })
+        }
 
         LoadView(l) { all ->
+            val today = LocalDate.now(zone)
             val from: LocalDate? = when (period) {
-                "month" -> LocalDate.now(zone).withDayOfMonth(1)
-                "3m" -> LocalDate.now(zone).minusMonths(3)
-                "year" -> LocalDate.now(zone).withDayOfYear(1)
+                "month" -> today.withDayOfMonth(1)
+                "3m" -> today.minusMonths(3)
+                "year" -> today.withDayOfYear(1)
+                "custom" -> customFrom?.let { LocalDate.ofEpochDay(it) }
                 else -> null
             }
-            // Desktop rule: rows before the period give the opening balance.
-            var opening = 0.0
-            val rows = ArrayList<StmtRow>()
-            all.forEach { r ->
-                val d = repo.dayOf(r.date)
-                if (from != null && d != null && d < from) opening = r.running else rows.add(r)
-            }
+            val to: LocalDate? = if (period == "custom") customTo?.let { LocalDate.ofEpochDay(it) } else null
             val balance = all.lastOrNull()?.running ?: 0.0
-            val view = StatementView(
-                who.name, who.phone,
-                PERIODS.first { it.first == period }.second + (from?.let { " (من ${it.format(dateFmt)})" } ?: ""),
-                if (from != null) opening else null, rows, balance,
-            )
+
+            var opening: Double? = null
+            var note: String? = null
+            val rows = ArrayList<StmtRow>()
+            var periodLabel = PERIODS.first { it.first == period }.second
+            if (period == "zero") {
+                // Last operation after which the customer owed nothing (zero or in credit).
+                val i = all.indexOfLast { it.running <= 0.009 }
+                when {
+                    i == -1 -> {
+                        rows.addAll(all)
+                        note = "لم يُصفَّر هذا الحساب من قبل، يظهر الكشف كاملاً."
+                    }
+                    i == all.lastIndex -> {
+                        note = "الحساب مسوّى حاليًا، لا توجد عمليات بعد آخر تصفير."
+                        periodLabel += " (${dateOf(all[i].date)})"
+                    }
+                    else -> {
+                        opening = all[i].running
+                        rows.addAll(all.subList(i + 1, all.size))
+                        note = "آخر تصفير: ${dateOf(all[i].date)}"
+                        periodLabel += " (${dateOf(all[i].date)})"
+                    }
+                }
+            } else {
+                // Desktop rule: rows before "from" give the opening balance; both ends inclusive.
+                var open = 0.0
+                all.forEach { r ->
+                    val d = repo.dayOf(r.date)
+                    when {
+                        from != null && d != null && d < from -> open = r.running
+                        to != null && d != null && d > to -> {}
+                        else -> rows.add(r)
+                    }
+                }
+                if (from != null) opening = open
+                if (period == "custom") periodLabel = when {
+                    from != null && to != null -> "من ${from.format(dateFmt)} إلى ${to.format(dateFmt)}"
+                    from != null -> "من ${from.format(dateFmt)}"
+                    to != null -> "حتى ${to.format(dateFmt)}"
+                    else -> "الكل"
+                } else if (from != null) periodLabel += " (من ${from.format(dateFmt)})"
+            }
+            // Balance at the end of the chosen period, shown only when the period stops before today.
+            val endBalance: Double? = if (to != null) (rows.lastOrNull()?.running ?: opening ?: 0.0) else null
+            val view = StatementView(who.name, who.phone, periodLabel, opening, rows, balance, endBalance)
 
             Column(Modifier.fillMaxSize()) {
                 PullToRefreshBox(isRefreshing = l.refreshing, onRefresh = l.reload, modifier = Modifier.weight(1f)) {
@@ -129,7 +187,8 @@ fun StatementScreen(repo: Repo, shop: Shop, who: Balance, onAuthLost: () -> Unit
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         item { BalanceHeader(balance, cur) }
-                        if (from != null) item {
+                        note?.let { n -> item { Text(n, color = HP.Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp)) } }
+                        opening?.let { opening -> item {
                             Row(
                                 Modifier.fillMaxWidth().background(HP.Bg, RoundedCornerShape(10.dp)).padding(12.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -137,8 +196,8 @@ fun StatementScreen(repo: Repo, shop: Shop, who: Balance, onAuthLost: () -> Unit
                                 Text("الرصيد السابق", fontWeight = FontWeight.SemiBold)
                                 Text(money(opening, cur), fontWeight = FontWeight.Bold)
                             }
-                        }
-                        if (rows.isEmpty()) item { EmptyState("لا توجد عمليات في هذه الفترة") }
+                        } }
+                        if (rows.isEmpty() && note == null) item { EmptyState("لا توجد عمليات في هذه الفترة") }
                         items(rows.asReversed()) { r ->
                             StmtCard(r, cur, ::dateOf) { r.saleId?.let { saleOpen = it } }
                         }
@@ -148,7 +207,8 @@ fun StatementScreen(repo: Repo, shop: Shop, who: Balance, onAuthLost: () -> Unit
                                     KV("مجموع المدين", money(rows.sumOf { it.debit }, cur))
                                     KV("مجموع الدائن", money(rows.sumOf { it.credit }, cur))
                                     HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                                    KV("الرصيد", money(balance, cur))
+                                    if (endBalance != null) KV("الرصيد في نهاية الفترة", money(endBalance, cur))
+                                    KV("الرصيد الحالي", money(balance, cur))
                                 }
                             }
                         }
@@ -201,8 +261,45 @@ fun StatementScreen(repo: Repo, shop: Shop, who: Balance, onAuthLost: () -> Unit
         }
     }
 
+    picking?.let { which ->
+        val initial = (if (which == "from") customFrom else customTo) ?: LocalDate.now(zone).toEpochDay()
+        val state = rememberDatePickerState(initialSelectedDateMillis = initial * 86_400_000L)
+        DatePickerDialog(
+            onDismissRequest = { picking = null },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let { ms ->
+                        val day = Math.floorDiv(ms, 86_400_000L)
+                        if (which == "from") customFrom = day else customTo = day
+                        // keep the range in order
+                        val f = customFrom; val t = customTo
+                        if (f != null && t != null && f > t) { customFrom = t; customTo = f }
+                    }
+                    picking = null
+                }) { Text("اختيار") }
+            },
+            dismissButton = { TextButton(onClick = { picking = null }) { Text("إلغاء") } },
+        ) { DatePicker(state = state) }
+    }
+
     saved?.let { PaymentReceiptDialog(shop, it) { saved = null } }
     saleOpen?.let { id -> SaleDetailDialog(repo, shop, id, onAuthLost) { saleOpen = null } }
+}
+
+@Composable
+private fun DateBox(label: String, value: String?, modifier: Modifier, onPick: () -> Unit, onClear: () -> Unit) {
+    Row(
+        modifier.background(HP.Surface, RoundedCornerShape(10.dp)).clickable(onClick = onPick).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(label, color = HP.Muted, fontSize = 12.sp)
+            Text(value?.let { "\u2066$it\u2069" } ?: "اختر التاريخ", fontWeight = FontWeight.SemiBold,
+                color = if (value == null) HP.Muted else HP.Text)
+        }
+        if (value != null) IconButton(onClick = onClear) { Icon(Icons.Filled.Clear, "مسح", tint = HP.Muted) }
+        else Icon(Icons.Filled.CalendarMonth, null, tint = HP.Primary)
+    }
 }
 
 @Composable
@@ -288,5 +385,8 @@ private fun statementMessage(v: StatementView, shop: Shop, dateOf: (String) -> S
         val a = if (r.debit > 0) "+${money(r.debit, cur)}" else "-${money(r.credit, cur)}"
         "${dateOf(r.date)} — ${r.label}: $a"
     }
-    return "السلام عليكم ${v.customerName}،\nكشف حسابكم لدى ${shop.name}:\n$lines\n———\nالرصيد: ${money(v.balance, cur)}"
+    val opening = v.opening?.let { "الرصيد السابق: ${money(it, cur)}\n" } ?: ""
+    val end = v.endBalance?.let { "الرصيد في نهاية الفترة: ${money(it, cur)}\n" } ?: ""
+    return "السلام عليكم ${v.customerName}،\nكشف حسابكم لدى ${shop.name}\nالفترة: ${v.periodLabel}\n" +
+        "$opening$lines\n———\n${end}الرصيد الحالي: ${money(v.balance, cur)}"
 }

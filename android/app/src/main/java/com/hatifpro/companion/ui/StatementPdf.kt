@@ -31,6 +31,7 @@ data class StatementView(
     val opening: Double?,          // null when the period is "all"
     val rows: List<StmtRow>,
     val balance: Double,
+    val endBalance: Double? = null, // set when the period ends before today
 )
 
 /**
@@ -167,7 +168,11 @@ object StatementPdf {
         val totalCredit = v.rows.sumOf { it.credit }
         row("", "المجموع", amt(totalDebit), amt(totalCredit), "", shade = false, emphasis = true)
         y += 10
-        if (y + 40 > H - M - 20) newPage()
+        if (y + 60 > H - M - 20) newPage()
+        if (v.endBalance != null) {
+            y += drawText("الرصيد في نهاية الفترة: \u2066${amt(v.endBalance)} ${shop.currency}\u2069", M, y, W - 2 * M, bold, Layout.Alignment.ALIGN_NORMAL)
+            y += 6
+        }
         val balPaint = TextPaint(bold).apply { textSize = 13f; color = if (v.balance > 0.009) 0xFFDC2626.toInt() else 0xFF16A34A.toInt() }
         val balText = when {
             v.balance > 0.009 -> "الرصيد: ⁦${amt(v.balance)} ${shop.currency}⁩ (مدين لنا)"
