@@ -2,6 +2,7 @@ package com.hatifpro.companion.data
 
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -13,7 +14,15 @@ import java.time.format.DateTimeFormatter
 
 data class Shop(val id: String, val name: String, val phone: String, val currency: String)
 
-data class Customer(val id: String, val name: String, val phone: String)
+data class Customer(
+    val id: String, val name: String, val phone: String,
+    val creditLimit: Double = 0.0, val archived: Boolean = false,
+)
+
+/** One line of the phone cart; same shape the desktop POS sends to create_sale. */
+data class CartLine(val product: Product, val qty: Double, val unitPrice: Double)
+
+data class SaleResult(val id: String?, val number: Long?)
 
 data class Product(
     val id: String, val name: String, val category: String, val brand: String, val model: String,
@@ -81,12 +90,60 @@ class Repo(val sb: Supabase) {
         Shop(it.s("id"), it.s("name"), it.s("phone"), it.s("currency").ifBlank { "دج" })
     }
 
+    /** "admin" or "seller" (desktop roles). */
+    suspend fun role(): String =
+        sb.single("profiles", "select=*&id=eq.${Supabase.enc(sb.userId)}")?.s("role")?.ifBlank { null } ?: "seller"
+
+    /** Current customer balances (positive = owes us), for the credit-limit check. */
+    suspend fun customerBalances(): Map<String, Double> =
+        sb.select("customer_balances", "select=*").associate { it.s("id") to it.d("balance") }
+
+    /**
+     * Same call as the desktop POS: rpc create_sale(p) — the server checks stock, decrements it,
+     * writes sale_items with cost, and records the customer payment.
+     */
+    suspend fun createSale(
+        customerId: String?, discount: Double, paid: Double, method: String, lines: List<CartLine>,
+    ): SaleResult {
+        val items = JSONArray()
+        lines.forEach {
+            items.put(JSONObject().put("product_id", it.product.id).put("qty", it.qty).put("unit_price", it.unitPrice))
+        }
+        val p = JSONObject()
+            .put("customer_id", customerId ?: JSONObject.NULL)
+            .put("discount", discount)
+            .put("paid", paid)
+            .put("method", method)
+            .put("note", JSONObject.NULL)
+            .put("items", items)
+        val res = sb.rpc("create_sale", JSONObject().put("p", p)).trim()
+        return try {
+            val o = if (res.startsWith("[")) JSONArray(res).getJSONObject(0) else JSONObject(res)
+            SaleResult(o.sn("id"), if (o.has("number") && !o.isNull("number")) o.optLong("number") else null)
+        } catch (_: Exception) {
+            SaleResult(res.trim('"').takeIf { it.length in 30..40 }, null)
+        }
+    }
+
+    /** Desktop behaviour: money paid above the sale total goes to the customer's old debt. */
+    suspend fun extraPayment(customerId: String, amount: Double, method: String, sale: SaleResult) {
+        val row = JSONObject()
+            .put("party_type", "customer").put("party_id", customerId)
+            .put("amount", amount).put("method", method).put("ref_type", "manual")
+            .put("note", "دفعة من الدين السابق" + (sale.number?.let { " — N° $it" } ?: ""))
+        sale.id?.let { row.put("ref_id", it) }
+        sb.insert("payments", row)
+    }
+
     suspend fun profileName(): String? =
         sb.single("profiles", "select=*&id=eq.${Supabase.enc(sb.userId)}")?.s("full_name")
 
     suspend fun customers(): Map<String, Customer> =
         sb.select("customers", "select=*&order=name.asc").associate {
-            it.s("id") to Customer(it.s("id"), it.s("name"), it.s("phone"))
+            it.s("id") to Customer(
+                it.s("id"), it.s("name"), it.s("phone"),
+                creditLimit = it.d("credit_limit"), archived = it.optBoolean("archived", false),
+            )
         }
 
     suspend fun products(): List<Product> =

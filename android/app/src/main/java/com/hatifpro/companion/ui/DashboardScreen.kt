@@ -69,10 +69,10 @@ private fun DashboardBody(d: Dashboard, cur: String, goTab: (Int) -> Unit) {
         }
 
         Text("يحتاج انتباهك", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = HP.Muted)
-        Alert("أجهزة جاهزة للتسليم", d.readyRepairs.toString(), HP.Success, HP.Success50) { goTab(1) }
-        Alert("صيانات مفتوحة", d.openRepairs.toString(), HP.Primary, HP.Primary50) { goTab(1) }
-        Alert("منتجات تحت الحد الأدنى", d.lowStock.toString(), HP.Warning, HP.Warning50) { goTab(2) }
-        Alert("ديون الزبائن", money(d.customersDebt, cur), HP.Danger, HP.Danger50) { goTab(3) }
+        Alert("أجهزة جاهزة للتسليم", d.readyRepairs.toString(), HP.Success, HP.Success50) { goTab(2) }
+        Alert("صيانات مفتوحة", d.openRepairs.toString(), HP.Primary, HP.Primary50) { goTab(2) }
+        Alert("منتجات تحت الحد الأدنى", d.lowStock.toString(), HP.Warning, HP.Warning50) { goTab(3) }
+        Alert("ديون الزبائن", money(d.customersDebt, cur), HP.Danger, HP.Danger50) { goTab(4) }
     }
 }
 

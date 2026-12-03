@@ -157,6 +157,10 @@ class Supabase(context: Context) {
         authed("PATCH", "/rest/v1/$table?id=eq.${enc(id)}", patch.toString(), prefer = "return=minimal")
     }
 
+    suspend fun insert(table: String, row: JSONObject) {
+        authed("POST", "/rest/v1/$table", row.toString(), prefer = "return=minimal")
+    }
+
     suspend fun rpc(fn: String, args: JSONObject): String = authed("POST", "/rest/v1/rpc/$fn", args.toString())
 
     companion object {

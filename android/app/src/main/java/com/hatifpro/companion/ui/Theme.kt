@@ -122,6 +122,12 @@ fun errorText(e: Throwable): String {
         m.contains("Email not confirmed", true) -> "لم يتم تأكيد البريد الإلكتروني بعد."
         m.contains("Invalid API key", true) || m.contains("No API key", true) -> "مفتاح Supabase غير صحيح."
         m.contains("ALREADY_DELIVERED") -> "هذا الجهاز مُسلَّم مسبقًا."
+        m.contains("INSUFFICIENT_STOCK") -> "الكمية غير كافية في المخزون" + (m.substringAfter(":", "").let { if (it.isNotBlank()) ": $it" else "" })
+        m.contains("WALKIN_MUST_PAY") -> "الزبون العابر يجب أن يدفع المبلغ كاملاً."
+        m.contains("EMPTY_CART") -> "السلة فارغة."
+        m.contains("PRODUCT_NOT_FOUND") -> "منتج في السلة لم يعد موجودًا. حدّث القائمة."
+        m.contains("BAD_QTY") -> "كمية غير صحيحة."
+        m.contains("permission denied", true) || m.contains("row-level security", true) -> "ليست لديك صلاحية لهذه العملية."
         else -> m.ifBlank { "حدث خطأ غير متوقع" }
     }
 }

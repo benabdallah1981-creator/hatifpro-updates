@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.SpaceDashboard
+import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -188,6 +189,7 @@ private data class Tab(val title: String, val icon: ImageVector)
 
 private val TABS = listOf(
     Tab("الرئيسية", Icons.Filled.SpaceDashboard),
+    Tab("البيع", Icons.Filled.PointOfSale),
     Tab("الصيانة", Icons.Filled.Build),
     Tab("المخزون", Icons.Filled.Inventory2),
     Tab("الديون", Icons.Filled.AccountBalanceWallet),
@@ -198,6 +200,7 @@ private val TABS = listOf(
 private fun MainScreen(repo: Repo, onSignOut: () -> Unit) {
     var tab by rememberSaveable { mutableStateOf(0) }
     var askLogout by remember { mutableStateOf(false) }
+    val pos = remember { PosState() }
     val shop = rememberLoad(onAuthLost = onSignOut) { repo.shop() }
     val s: Shop = (shop.state as? Load.Ok)?.value ?: Shop("", "Hatif Pro", "", "دج")
 
@@ -233,9 +236,10 @@ private fun MainScreen(repo: Repo, onSignOut: () -> Unit) {
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (tab) {
                 0 -> DashboardScreen(repo, s, onSignOut) { tab = it }
-                1 -> RepairsScreen(repo, s, onSignOut)
-                2 -> InventoryScreen(repo, s, onSignOut)
-                3 -> DebtsScreen(repo, s, onSignOut)
+                1 -> PosScreen(repo, s, pos, onSignOut)
+                2 -> RepairsScreen(repo, s, onSignOut)
+                3 -> InventoryScreen(repo, s, onSignOut)
+                4 -> DebtsScreen(repo, s, onSignOut)
             }
         }
     }
