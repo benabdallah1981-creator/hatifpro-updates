@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -64,7 +65,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /** What was just saved, for the WhatsApp receipt. */
-private data class SavedPayment(val who: Balance, val amount: Double, val newBalance: Double)
+internal data class SavedPayment(val who: Balance, val amount: Double, val newBalance: Double)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,8 +74,17 @@ fun DebtsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
     val l = rememberLoad(kind, onAuthLost = onAuthLost) { repo.balances(kind) }
     val ctx = LocalContext.current
     var payFor by remember { mutableStateOf<Balance?>(null) }
-    var picker by remember { mutableStateOf(false) }
+    var picker by remember { mutableStateOf<String?>(null) } // "pay" | "stmt"
     var saved by remember { mutableStateOf<SavedPayment?>(null) }
+    var stmtFor by remember { mutableStateOf<Balance?>(null) }
+
+    stmtFor?.let { who ->
+        StatementScreen(repo, shop, who, onAuthLost) { changed ->
+            stmtFor = null
+            if (changed) l.reload()
+        }
+        return
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -89,8 +99,13 @@ fun DebtsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (kind == "customer") item {
-                        OutlinedButton(onClick = { picker = true }, modifier = Modifier.fillMaxWidth()) {
-                            Icon(Icons.Filled.Payments, null); Spacer(Modifier.width(8.dp)); Text("دفعة من زبون")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { picker = "pay" }, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Filled.Payments, null); Spacer(Modifier.width(6.dp)); Text("دفعة من زبون")
+                            }
+                            OutlinedButton(onClick = { picker = "stmt" }, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.AutoMirrored.Filled.ReceiptLong, null); Spacer(Modifier.width(6.dp)); Text("كشف حساب زبون")
+                            }
                         }
                     }
                     item {
@@ -112,6 +127,7 @@ fun DebtsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
                             onCall = { dial(ctx, b.phone) },
                             onWa = if (isCustomer) { { openWhatsApp(ctx, b.phone, debtMessage(b, shop)) } } else null,
                             onPay = if (isCustomer) { { payFor = b } } else null,
+                            onStatement = if (isCustomer) { { stmtFor = b } } else null,
                         )
                     }
                 }
@@ -119,9 +135,11 @@ fun DebtsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
         }
     }
 
-    if (picker) CustomerPicker(repo, shop, onAuthLost, onDismiss = { picker = false }) {
-        picker = false
-        payFor = it
+    picker?.let { mode ->
+        CustomerPicker(repo, shop, onAuthLost, onDismiss = { picker = null }) {
+            picker = null
+            if (mode == "stmt") stmtFor = it else payFor = it
+        }
     }
 
     payFor?.let { who ->
@@ -132,31 +150,38 @@ fun DebtsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
         }
     }
 
-    saved?.let { s ->
-        val cur = shop.currency
-        AlertDialog(
-            onDismissRequest = { saved = null },
-            title = { Text("تم حفظ العملية ✅") },
-            text = {
-                Column {
-                    KV("الزبون", s.who.name)
-                    KV(if (s.amount >= 0) "المبلغ المستلم" else "أُضيف إلى الدين", money(kotlin.math.abs(s.amount), cur))
-                    KV("الرصيد الحالي", money(s.newBalance, cur))
-                }
-            },
-            confirmButton = {
-                if (waPhone(s.who.phone).isNotEmpty()) TextButton(onClick = {
-                    openWhatsApp(ctx, s.who.phone, receiptMessage(s, shop))
-                    saved = null
-                }) { Text("إرسال وصل عبر واتساب", color = HP.Success) }
-            },
-            dismissButton = { TextButton(onClick = { saved = null }) { Text("إغلاق") } },
-        )
-    }
+    saved?.let { PaymentReceiptDialog(shop, it) { saved = null } }
 }
 
 @Composable
-private fun DebtRow(b: Balance, cur: String, onCall: () -> Unit, onWa: (() -> Unit)?, onPay: (() -> Unit)?) {
+internal fun PaymentReceiptDialog(shop: Shop, s: SavedPayment, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val cur = shop.currency
+    AlertDialog(
+        onDismissRequest = { onClose() },
+        title = { Text("تم حفظ العملية ✅") },
+        text = {
+            Column {
+                KV("الزبون", s.who.name)
+                KV(if (s.amount >= 0) "المبلغ المستلم" else "أُضيف إلى الدين", money(kotlin.math.abs(s.amount), cur))
+                KV("الرصيد الحالي", money(s.newBalance, cur))
+            }
+        },
+        confirmButton = {
+            if (waPhone(s.who.phone).isNotEmpty()) TextButton(onClick = {
+                openWhatsApp(ctx, s.who.phone, receiptMessage(s, shop))
+                onClose()
+            }) { Text("إرسال وصل عبر واتساب", color = HP.Success) }
+        },
+        dismissButton = { TextButton(onClick = { onClose() }) { Text("إغلاق") } },
+    )
+}
+
+@Composable
+private fun DebtRow(
+    b: Balance, cur: String, onCall: () -> Unit, onWa: (() -> Unit)?, onPay: (() -> Unit)?,
+    onStatement: (() -> Unit)? = null,
+) {
     Card {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -172,12 +197,18 @@ private fun DebtRow(b: Balance, cur: String, onCall: () -> Unit, onWa: (() -> Un
                     }
                 }
             }
-            if (onPay != null) Button(
-                onClick = onPay,
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = HP.Success),
+            if (onPay != null || onStatement != null) Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(Icons.Filled.Payments, null); Spacer(Modifier.width(8.dp)); Text("تسلّم دفعة")
+                if (onStatement != null) OutlinedButton(onClick = onStatement, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.AutoMirrored.Filled.ReceiptLong, null); Spacer(Modifier.width(6.dp)); Text("كشف الحساب")
+                }
+                if (onPay != null) Button(
+                    onClick = onPay, modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = HP.Success),
+                ) {
+                    Icon(Icons.Filled.Payments, null); Spacer(Modifier.width(6.dp)); Text("تسلّم دفعة")
+                }
             }
         }
     }
@@ -185,7 +216,7 @@ private fun DebtRow(b: Balance, cur: String, onCall: () -> Unit, onWa: (() -> Un
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PaymentDialog(
+internal fun PaymentDialog(
     shop: Shop, who: Balance, repo: Repo,
     onDismiss: () -> Unit, onSaved: (signedAmount: Double, newBalance: Double) -> Unit,
 ) {
@@ -311,7 +342,7 @@ private fun PaymentDialog(
 private class PickerData(val customers: List<Customer>, val balances: Map<String, Double>)
 
 @Composable
-private fun CustomerPicker(
+internal fun CustomerPicker(
     repo: Repo, shop: Shop, onAuthLost: () -> Unit, onDismiss: () -> Unit, onPick: (Balance) -> Unit,
 ) {
     var q by remember { mutableStateOf("") }
@@ -367,7 +398,7 @@ private fun CustomerPicker(
 private fun debtMessage(b: Balance, shop: Shop) =
     "السلام عليكم ${b.name}،\nنذكّركم بأن رصيدكم لدى ${shop.name} هو: ${money(b.balance, shop.currency)}\nشكراً لكم.\n${shop.phone}"
 
-private fun receiptMessage(s: SavedPayment, shop: Shop): String {
+internal fun receiptMessage(s: SavedPayment, shop: Shop): String {
     val cur = shop.currency
     val line = if (s.amount >= 0) "استلمنا منكم ${money(s.amount, cur)}" else "أُضيف إلى حسابكم ${money(-s.amount, cur)}"
     return "السلام عليكم ${s.who.name}،\n$line\nرصيدكم الحالي: ${money(s.newBalance, cur)}\nشكراً لكم.\n${shop.name} — ${shop.phone}"

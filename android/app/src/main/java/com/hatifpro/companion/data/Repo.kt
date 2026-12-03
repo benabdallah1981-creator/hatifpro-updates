@@ -24,6 +24,20 @@ data class CartLine(val product: Product, val qty: Double, val unitPrice: Double
 
 data class SaleResult(val id: String?, val number: Long?)
 
+/** One statement line, built exactly like the desktop's customer "كشف الحساب". */
+data class StmtRow(
+    val date: String, val k: Int, val label: String,
+    val debit: Double, val credit: Double, val saleId: String?, val running: Double,
+)
+
+data class SaleItem(val name: String, val qty: Double, val unitPrice: Double)
+data class SaleDetail(
+    val number: Long, val date: String, val subtotal: Double, val discount: Double,
+    val total: Double, val paid: Double, val method: String, val items: List<SaleItem>,
+)
+
+val METHOD_LABEL = mapOf("cash" to "نقدًا", "ccp" to "CCP / بريدي موب", "card" to "بطاقة", "transfer" to "تحويل بنكي")
+
 data class Product(
     val id: String, val name: String, val category: String, val brand: String, val model: String,
     val barcode: String, val sku: String, val location: String,
@@ -145,6 +159,57 @@ class Repo(val sb: Supabase) {
             .put("amount", amount).put("method", method).put("ref_type", "manual")
             .put("note", note?.trim()?.ifBlank { null } ?: JSONObject.NULL)
         sb.insert("payments", row)
+    }
+
+    /**
+     * Desktop formula: sales (debit total) + delivered repairs (debit final_cost, at delivered_at)
+     * + customer payments (positive = credit, negative = debit), sorted by date (debits first on ties),
+     * with a running balance.
+     */
+    suspend fun customerStatement(customerId: String): List<StmtRow> = coroutineScope {
+        val id = Supabase.enc(customerId)
+        val sales = async { sb.select("sales", "select=*&customer_id=eq.$id&order=created_at.asc") }
+        val repairs = async { sb.select("repairs", "select=*&customer_id=eq.$id&status=eq.delivered") }
+        val pays = async { sb.select("payments", "select=*&party_id=eq.$id&party_type=eq.customer&order=created_at.asc") }
+        data class Raw(val date: String, val k: Int, val label: String, val debit: Double, val credit: Double, val saleId: String?)
+        val raw = ArrayList<Raw>()
+        sales.await().forEach {
+            raw.add(Raw(it.s("created_at"), 0, "فاتورة بيع N° ${it.optLong("number")}", it.d("total"), 0.0, it.s("id")))
+        }
+        repairs.await().forEach {
+            val date = it.sn("delivered_at") ?: it.s("created_at")
+            raw.add(Raw(date, 0, "صيانة N° ${it.optLong("number")} — ${it.s("device")}", it.d("final_cost"), 0.0, null))
+        }
+        pays.await().forEach {
+            val a = it.d("amount")
+            val m = METHOD_LABEL[it.s("method")] ?: it.s("method")
+            val note = it.s("note").let { n -> if (n.isNotBlank()) " — $n" else "" }
+            val label = (if (a < 0) "دفعة بالسالب (إضافة للدين)" else "دفعة مستلمة") + " ($m)$note"
+            raw.add(Raw(it.s("created_at"), 1, label, if (a < 0) -a else 0.0, if (a > 0) a else 0.0, null))
+        }
+        val sorted = raw.sortedWith(compareBy<Raw>({ epoch(it.date) }, { it.k }))
+        var run = 0.0
+        sorted.map { r ->
+            run += r.debit - r.credit
+            StmtRow(r.date, r.k, r.label, r.debit, r.credit, r.saleId, run)
+        }
+    }
+
+    fun epoch(iso: String): Long = try {
+        OffsetDateTime.parse(normalizeIso(iso)).toInstant().toEpochMilli()
+    } catch (_: Exception) { 0L }
+
+    suspend fun saleDetail(saleId: String): SaleDetail? = coroutineScope {
+        val id = Supabase.enc(saleId)
+        val sale = async { sb.single("sales", "select=*&id=eq.$id") }
+        val items = async { sb.select("sale_items", "select=*&sale_id=eq.$id") }
+        sale.await()?.let { s ->
+            SaleDetail(
+                s.optLong("number"), s.s("created_at"), s.d("subtotal"), s.d("discount"), s.d("total"), s.d("paid"),
+                METHOD_LABEL[s.s("method")] ?: s.s("method"),
+                items.await().map { SaleItem(it.s("name"), it.d("qty"), it.d("unit_price")) },
+            )
+        }
     }
 
     suspend fun profileName(): String? =

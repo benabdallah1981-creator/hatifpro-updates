@@ -1,0 +1,292 @@
+package com.hatifpro.companion.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.hatifpro.companion.data.Balance
+import com.hatifpro.companion.data.Repo
+import com.hatifpro.companion.data.Shop
+import com.hatifpro.companion.data.StmtRow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+private val PERIODS = listOf("all" to "الكل", "month" to "هذا الشهر", "3m" to "آخر 3 أشهر", "year" to "هذه السنة")
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun StatementScreen(repo: Repo, shop: Shop, who: Balance, onAuthLost: () -> Unit, onClose: (changed: Boolean) -> Unit) {
+    val ctx = LocalContext.current
+    val cur = shop.currency
+    val scope = rememberCoroutineScope()
+    var period by rememberSaveable { mutableStateOf("all") }
+    var changed by remember { mutableStateOf(false) }
+    var pay by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf<SavedPayment?>(null) }
+    var saleOpen by remember { mutableStateOf<String?>(null) }
+    var pdfBusy by remember { mutableStateOf(false) }
+    BackHandler { onClose(changed) }
+
+    val l = rememberLoad(who.id, onAuthLost = onAuthLost) { repo.customerStatement(who.id) }
+    val zone = ZoneId.systemDefault()
+    val dateFmt = remember { DateTimeFormatter.ofPattern("dd/MM/yyyy") }
+    fun dateOf(iso: String): String = repo.dayOf(iso)?.format(dateFmt) ?: iso.take(10)
+
+    Column(Modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
+            IconButton(onClick = { onClose(changed) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "رجوع") }
+            Column(Modifier.weight(1f)) {
+                Text("كشف الحساب", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(who.name, color = HP.Muted, fontSize = 13.sp)
+            }
+            if (who.phone.isNotBlank()) IconButton(onClick = { dial(ctx, who.phone) }) {
+                Icon(Icons.Filled.Call, "اتصال", tint = HP.Primary)
+            }
+        }
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            PERIODS.forEach { (k, t) -> FilterChip(selected = period == k, onClick = { period = k }, label = { Text(t) }) }
+        }
+
+        LoadView(l) { all ->
+            val from: LocalDate? = when (period) {
+                "month" -> LocalDate.now(zone).withDayOfMonth(1)
+                "3m" -> LocalDate.now(zone).minusMonths(3)
+                "year" -> LocalDate.now(zone).withDayOfYear(1)
+                else -> null
+            }
+            // Desktop rule: rows before the period give the opening balance.
+            var opening = 0.0
+            val rows = ArrayList<StmtRow>()
+            all.forEach { r ->
+                val d = repo.dayOf(r.date)
+                if (from != null && d != null && d < from) opening = r.running else rows.add(r)
+            }
+            val balance = all.lastOrNull()?.running ?: 0.0
+            val view = StatementView(
+                who.name, who.phone,
+                PERIODS.first { it.first == period }.second + (from?.let { " (من ${it.format(dateFmt)})" } ?: ""),
+                if (from != null) opening else null, rows, balance,
+            )
+
+            Column(Modifier.fillMaxSize()) {
+                PullToRefreshBox(isRefreshing = l.refreshing, onRefresh = l.reload, modifier = Modifier.weight(1f)) {
+                    LazyColumn(
+                        Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        item { BalanceHeader(balance, cur) }
+                        if (from != null) item {
+                            Row(
+                                Modifier.fillMaxWidth().background(HP.Bg, RoundedCornerShape(10.dp)).padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("الرصيد السابق", fontWeight = FontWeight.SemiBold)
+                                Text(money(opening, cur), fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        if (rows.isEmpty()) item { EmptyState("لا توجد عمليات في هذه الفترة") }
+                        items(rows.asReversed()) { r ->
+                            StmtCard(r, cur, ::dateOf) { r.saleId?.let { saleOpen = it } }
+                        }
+                        item {
+                            Card {
+                                Column {
+                                    KV("مجموع المدين", money(rows.sumOf { it.debit }, cur))
+                                    KV("مجموع الدائن", money(rows.sumOf { it.credit }, cur))
+                                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                                    KV("الرصيد", money(balance, cur))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Column(
+                    Modifier.fillMaxWidth().background(HP.Surface).padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Button(
+                        onClick = { pay = true }, modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = HP.Success),
+                    ) { Icon(Icons.Filled.Payments, null); Spacer(Modifier.width(8.dp)); Text("تسلّم دفعة") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            enabled = !pdfBusy,
+                            onClick = {
+                                pdfBusy = true
+                                scope.launch {
+                                    try {
+                                        val f = withContext(Dispatchers.Default) { StatementPdf.build(ctx, shop, view, ::dateOf) }
+                                        StatementPdf.shareFile(ctx, f, who.name)
+                                    } catch (e: Exception) {
+                                        toast(ctx, "تعذّر إنشاء ملف PDF: ${e.message ?: ""}")
+                                    }
+                                    pdfBusy = false
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            if (pdfBusy) CircularProgressIndicator(Modifier.width(18.dp), strokeWidth = 2.dp)
+                            else { Icon(Icons.Filled.PictureAsPdf, null, tint = HP.Danger); Spacer(Modifier.width(6.dp)); Text("PDF") }
+                        }
+                        OutlinedButton(
+                            onClick = { openWhatsApp(ctx, who.phone, statementMessage(view, shop, ::dateOf)) },
+                            enabled = waPhone(who.phone).isNotEmpty(),
+                            modifier = Modifier.weight(1f),
+                        ) { Icon(Icons.AutoMirrored.Filled.Chat, null, tint = HP.Success); Spacer(Modifier.width(6.dp)); Text("واتساب") }
+                    }
+                }
+            }
+
+            if (pay) PaymentDialog(shop, who.copy(balance = balance), repo, onDismiss = { pay = false }) { signed, newBal ->
+                pay = false
+                changed = true
+                l.reload()
+                saved = SavedPayment(who.copy(balance = balance), signed, newBal)
+            }
+        }
+    }
+
+    saved?.let { PaymentReceiptDialog(shop, it) { saved = null } }
+    saleOpen?.let { id -> SaleDetailDialog(repo, shop, id, onAuthLost) { saleOpen = null } }
+}
+
+@Composable
+private fun BalanceHeader(balance: Double, cur: String) {
+    val (bg, fg, label) = when {
+        balance > 0.009 -> Triple(HP.Danger50, HP.Danger, "عليه دين")
+        balance < -0.009 -> Triple(HP.Success50, HP.Success, "له رصيد")
+        else -> Triple(HP.Bg, HP.Muted, "الحساب مسوّى")
+    }
+    Row(
+        Modifier.fillMaxWidth().background(bg, RoundedCornerShape(12.dp)).padding(16.dp),
+        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column {
+            Text("الرصيد الحالي", color = HP.Muted, fontSize = 13.sp)
+            Text(label, color = fg, fontWeight = FontWeight.SemiBold)
+        }
+        Text(money(kotlin.math.abs(balance), cur), color = fg, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+    }
+}
+
+@Composable
+private fun StmtCard(r: StmtRow, cur: String, dateOf: (String) -> String, onClick: () -> Unit) {
+    Card(if (r.saleId != null) Modifier.clickable(onClick = onClick) else Modifier) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("⁦${dateOf(r.date)}⁩", color = HP.Muted, fontSize = 12.sp)
+                if (r.saleId != null) Text("عرض الفاتورة ‹", color = HP.Primary, fontSize = 12.sp)
+            }
+            Text(r.label, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                if (r.debit > 0) Text("+ ${money(r.debit, cur)}", color = HP.Danger, fontWeight = FontWeight.Bold)
+                else Text("− ${money(r.credit, cur)}", color = HP.Success, fontWeight = FontWeight.Bold)
+                Text("الرصيد: ${money(r.running, cur)}", color = HP.Muted, fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SaleDetailDialog(repo: Repo, shop: Shop, saleId: String, onAuthLost: () -> Unit, onClose: () -> Unit) {
+    val cur = shop.currency
+    val l = rememberLoad(saleId, onAuthLost = onAuthLost) { repo.saleDetail(saleId) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = {
+            val n = (l.state as? Load.Ok)?.value?.number
+            Text(if (n != null) "فاتورة بيع N° $n" else "فاتورة بيع")
+        },
+        text = {
+            when (val s = l.state) {
+                is Load.Loading -> CircularProgressIndicator()
+                is Load.Err -> Text(errorText(s.error), color = HP.Danger)
+                is Load.Ok -> {
+                    val d = s.value
+                    if (d == null) Text("الفاتورة غير موجودة (ربما حُذفت).", color = HP.Muted)
+                    else Column(Modifier.verticalScroll(rememberScrollState())) {
+                        d.items.forEach {
+                            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(it.name, Modifier.weight(1f), fontSize = 13.sp)
+                                Text("${qty(it.qty)} × ${money(it.unitPrice, cur)}", fontSize = 13.sp, color = HP.Muted)
+                            }
+                        }
+                        HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                        KV("المجموع", money(d.subtotal, cur))
+                        if (d.discount > 0) KV("التخفيض", money(d.discount, cur))
+                        KV("الإجمالي", money(d.total, cur))
+                        KV("المدفوع", money(d.paid, cur))
+                        if (d.total - d.paid > 0.009) KV("الباقي (دين)", money(d.total - d.paid, cur))
+                        KV("طريقة الدفع", d.method)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("إغلاق") } },
+    )
+}
+
+/** Desktop template "waTpl_statement": last 15 operations then the balance. */
+private fun statementMessage(v: StatementView, shop: Shop, dateOf: (String) -> String): String {
+    val cur = shop.currency
+    val lines = v.rows.takeLast(15).joinToString("\n") { r ->
+        val a = if (r.debit > 0) "+${money(r.debit, cur)}" else "-${money(r.credit, cur)}"
+        "${dateOf(r.date)} — ${r.label}: $a"
+    }
+    return "السلام عليكم ${v.customerName}،\nكشف حسابكم لدى ${shop.name}:\n$lines\n———\nالرصيد: ${money(v.balance, cur)}"
+}
