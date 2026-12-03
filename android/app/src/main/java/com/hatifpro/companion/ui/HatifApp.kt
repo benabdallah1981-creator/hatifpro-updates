@@ -123,9 +123,9 @@ private fun SetupScreen(repo: Repo, onDone: () -> Unit) {
         err?.let { Text(it, color = HP.Danger) }
         Button(
             onClick = {
-                val u = url.trim()
+                val u = com.hatifpro.companion.data.Supabase.normalizeUrl(url)
                 err = when {
-                    !u.startsWith("https://") -> "الرابط يجب أن يبدأ بـ https://"
+                    !u.startsWith("https://") || !u.contains('.') -> "الرابط غير صحيح. مثال: https://xxxx.supabase.co"
                     key.isBlank() -> "أدخل المفتاح"
                     else -> null
                 }

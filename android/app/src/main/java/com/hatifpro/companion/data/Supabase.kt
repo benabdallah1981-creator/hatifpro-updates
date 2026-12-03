@@ -25,7 +25,7 @@ class Supabase(context: Context) {
         context.getSharedPreferences("hp_cloud", Context.MODE_PRIVATE)
     private val refreshLock = Mutex()
 
-    val baseUrl: String get() = prefs.getString("url", "") ?: ""
+    val baseUrl: String get() = normalizeUrl(prefs.getString("url", "") ?: "")
     val apiKey: String get() = prefs.getString("key", "") ?: ""
     val email: String get() = prefs.getString("email", "") ?: ""
     val userId: String get() = prefs.getString("uid", "") ?: ""
@@ -33,7 +33,7 @@ class Supabase(context: Context) {
     val isSignedIn: Boolean get() = !prefs.getString("refresh", null).isNullOrBlank()
 
     fun configure(url: String, key: String) {
-        val clean = url.trim().trimEnd('/')
+        val clean = normalizeUrl(url)
         prefs.edit().putString("url", clean).putString("key", key.trim()).apply()
     }
 
@@ -160,6 +160,26 @@ class Supabase(context: Context) {
     suspend fun rpc(fn: String, args: JSONObject): String = authed("POST", "/rest/v1/rpc/$fn", args.toString())
 
     companion object {
+        /**
+         * Keep only scheme + host: users often paste ".../rest/v1/" or a dashboard link,
+         * which makes Supabase answer "Invalid path specified in request URL".
+         */
+        fun normalizeUrl(input: String): String {
+            val t = input.trim()
+            if (t.isEmpty()) return ""
+            Regex("supabase\\.com/dashboard/project/([a-z0-9]+)").find(t)?.let {
+                return "https://${it.groupValues[1]}.supabase.co"
+            }
+            val withScheme = if (t.startsWith("http://") || t.startsWith("https://")) t else "https://$t"
+            return try {
+                val u = java.net.URL(withScheme)
+                val port = if (u.port != -1) ":${u.port}" else ""
+                if (u.host.isNullOrBlank()) "" else "${u.protocol}://${u.host}$port"
+            } catch (_: Exception) {
+                t.trimEnd('/')
+            }
+        }
+
         fun enc(v: String): String = URLEncoder.encode(v, "UTF-8")
     }
 }
