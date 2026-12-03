@@ -135,6 +135,18 @@ class Repo(val sb: Supabase) {
         sb.insert("payments", row)
     }
 
+    /**
+     * Customer payment exactly as the desktop "إضافة دفعة (Versement)" saves it.
+     * amount > 0: the customer paid (debt goes down); amount < 0: added to the debt.
+     */
+    suspend fun customerPayment(customerId: String, amount: Double, method: String, note: String?) {
+        val row = JSONObject()
+            .put("party_type", "customer").put("party_id", customerId)
+            .put("amount", amount).put("method", method).put("ref_type", "manual")
+            .put("note", note?.trim()?.ifBlank { null } ?: JSONObject.NULL)
+        sb.insert("payments", row)
+    }
+
     suspend fun profileName(): String? =
         sb.single("profiles", "select=*&id=eq.${Supabase.enc(sb.userId)}")?.s("full_name")
 
