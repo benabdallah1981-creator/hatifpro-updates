@@ -289,9 +289,9 @@ private fun DeliverDialog(
     initialFinal: Double, deposits: Double, cur: String,
     onDismiss: () -> Unit, onConfirm: (Double, Double, String) -> Unit,
 ) {
-    var final by remember { mutableStateOf(qty(initialFinal)) }
+    var final by remember { mutableStateOf(numInput(initialFinal)) }
     val due = ((final.replace(',', '.').toDoubleOrNull() ?: 0.0) - deposits).coerceAtLeast(0.0)
-    var paid by remember { mutableStateOf(qty(due)) }
+    var paid by remember { mutableStateOf(numInput(due)) }
     var method by remember { mutableStateOf("cash") }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -299,7 +299,7 @@ private fun DeliverDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
-                    final, { final = it; paid = qty(((it.replace(',', '.').toDoubleOrNull() ?: 0.0) - deposits).coerceAtLeast(0.0)) },
+                    final, { final = it; paid = numInput(((it.replace(',', '.').toDoubleOrNull() ?: 0.0) - deposits).coerceAtLeast(0.0)) },
                     label = { Text("التكلفة النهائية") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )

@@ -53,8 +53,15 @@ fun HatifTheme(content: @Composable () -> Unit) {
 
 private val moneyFmt = DecimalFormat("#,##0.##", DecimalFormatSymbols(Locale.US).apply { groupingSeparator = ' ' })
 
-fun money(v: Double, currency: String) = "${moneyFmt.format(v)} $currency"
-fun qty(v: Double): String = if (v == Math.floor(v)) v.toLong().toString() else moneyFmt.format(v)
+// Wrapped in Unicode LTR isolates: in the RTL layout, "46 550 DZD" would otherwise be
+// split at the group spaces and shown reversed as "DZD 550 46".
+private fun ltr(s: String) = "\u2066$s\u2069"
+
+fun money(v: Double, currency: String) = ltr("${moneyFmt.format(v)} $currency")
+/** Plain number for editable fields (no grouping, no direction marks). */
+fun numInput(v: Double): String = if (v == Math.floor(v)) v.toLong().toString() else "%.2f".format(java.util.Locale.US, v)
+
+fun qty(v: Double): String = ltr(if (v == Math.floor(v)) v.toLong().toString() else moneyFmt.format(v))
 
 val STATUS_LABEL = mapOf(
     "received" to "مستلم",
