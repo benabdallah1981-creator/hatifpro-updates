@@ -82,10 +82,10 @@ class Repo(val sb: Supabase) {
     }
 
     suspend fun profileName(): String? =
-        sb.single("profiles", "select=full_name,role&id=eq.${Supabase.enc(sb.userId)}")?.s("full_name")
+        sb.single("profiles", "select=*&id=eq.${Supabase.enc(sb.userId)}")?.s("full_name")
 
     suspend fun customers(): Map<String, Customer> =
-        sb.select("customers", "select=id,name,phone&order=name.asc").associate {
+        sb.select("customers", "select=*&order=name.asc").associate {
             it.s("id") to Customer(it.s("id"), it.s("name"), it.s("phone"))
         }
 
@@ -96,17 +96,20 @@ class Repo(val sb: Supabase) {
         val today = LocalDate.now(zone)
         val from = Supabase.enc(startOf(today))
         val weekFrom = today.minusDays(6)
-        val sales = async { sb.select("sales", "select=total,paid,discount,created_at&created_at=gte.${Supabase.enc(startOf(weekFrom))}") }
-        val items = async { sb.select("sale_items", "select=qty,unit_price,unit_cost&created_at=gte.$from") }
-        val delivered = async { sb.select("repairs", "select=final_cost&status=eq.delivered&delivered_at=gte.$from") }
-        val expenses = async { sb.select("expenses", "select=amount&created_at=gte.$from") }
-        val open = async { sb.select("repairs", "select=status&status=not.in.(delivered,cancelled)") }
-        val prods = async { sb.select("products", "select=qty,min_qty,is_service,archived") }
-        val debts = async { sb.select("customer_balances", "select=balance&balance=gt.0") }
+        val sales = async { sb.select("sales", "select=*&created_at=gte.${Supabase.enc(startOf(weekFrom))}") }
+        val delivered = async { sb.select("repairs", "select=*&status=eq.delivered&delivered_at=gte.$from") }
+        val expenses = async { sb.select("expenses", "select=*&created_at=gte.$from") }
+        val open = async { sb.select("repairs", "select=*&status=not.in.(delivered,cancelled)") }
+        val prods = async { sb.select("products", "select=*") }
+        val debts = async { sb.select("customer_balances", "select=*&balance=gt.0") }
 
         val allSales = sales.await()
         val todaySales = allSales.filter { dayOf(it.s("created_at")) == today }
-        val itemProfit = items.await().sumOf { it.d("qty") * (it.d("unit_price") - it.d("unit_cost")) }
+        val ids = todaySales.map { it.s("id") }.filter { it.isNotBlank() }
+        val items = ids.chunked(100).flatMap { chunk ->
+            sb.select("sale_items", "select=*&sale_id=in.(" + chunk.joinToString(",") + ")")
+        }
+        val itemProfit = items.sumOf { it.d("qty") * (it.d("unit_price") - it.d("unit_cost")) }
         val byDay = allSales.groupBy { dayOf(it.s("created_at")) }
         val openList = open.await()
 
@@ -145,12 +148,12 @@ class Repo(val sb: Supabase) {
         sb.single("repairs", "select=*&id=eq.${Supabase.enc(id)}")?.toRepair()
 
     suspend fun repairParts(id: String): List<RepairPart> =
-        sb.select("repair_parts", "select=name,qty,unit_price&repair_id=eq.${Supabase.enc(id)}").map {
+        sb.select("repair_parts", "select=*&repair_id=eq.${Supabase.enc(id)}").map {
             RepairPart(it.s("name"), it.d("qty"), it.d("unit_price"))
         }
 
     suspend fun repairDeposits(id: String): Double =
-        sb.select("payments", "select=amount&ref_type=eq.repair&ref_id=eq.${Supabase.enc(id)}").sumOf { it.d("amount") }
+        sb.select("payments", "select=*&ref_type=eq.repair&ref_id=eq.${Supabase.enc(id)}").sumOf { it.d("amount") }
 
     /** Same patch the desktop sends: status (+ ready_at the first time it becomes ready). */
     suspend fun setRepairStatus(r: Repair, status: String) {
@@ -170,9 +173,9 @@ class Repo(val sb: Supabase) {
     suspend fun balances(kind: String): List<Balance> = coroutineScope {
         val view = if (kind == "supplier") "supplier_balances" else "customer_balances"
         val table = if (kind == "supplier") "suppliers" else "customers"
-        val bal = async { sb.select(view, "select=id,balance&balance=gt.0") }
+        val bal = async { sb.select(view, "select=*&balance=gt.0") }
         val people = async {
-            sb.select(table, "select=id,name,phone").associateBy { it.s("id") }
+            sb.select(table, "select=*").associateBy { it.s("id") }
         }
         val p = people.await()
         bal.await().map {
