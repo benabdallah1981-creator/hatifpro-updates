@@ -1,0 +1,250 @@
+package com.hatifpro.companion.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.SpaceDashboard
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.Image
+import androidx.compose.ui.draw.clip
+import com.hatifpro.companion.R
+import com.hatifpro.companion.data.Repo
+import com.hatifpro.companion.data.Shop
+import kotlinx.coroutines.launch
+
+private enum class Stage { Setup, Login, Main }
+
+@Composable
+fun HatifApp(repo: Repo) {
+    var stage by remember {
+        mutableStateOf(
+            when {
+                !repo.sb.isConfigured -> Stage.Setup
+                !repo.sb.isSignedIn -> Stage.Login
+                else -> Stage.Main
+            }
+        )
+    }
+    when (stage) {
+        Stage.Setup -> SetupScreen(repo) { stage = Stage.Login }
+        Stage.Login -> LoginScreen(repo, onBack = { repo.sb.forgetProject(); stage = Stage.Setup }) { stage = Stage.Main }
+        Stage.Main -> MainScreen(repo) { repo.sb.signOut(); stage = Stage.Login }
+    }
+}
+
+private val ltrField = TextStyle(textDirection = TextDirection.Ltr, fontSize = 15.sp)
+
+@Composable
+private fun AuthFrame(title: String, subtitle: String, content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().imePadding()) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Spacer(Modifier.height(32.dp))
+            Image(
+                painterResource(R.mipmap.ic_launcher), null,
+                Modifier.size(84.dp).clip(RoundedCornerShape(20.dp)),
+            )
+            Text("Hatif Pro", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = HP.Muted, textAlign = TextAlign.Center, fontSize = 14.sp)
+            Spacer(Modifier.height(8.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SetupScreen(repo: Repo, onDone: () -> Unit) {
+    var url by rememberSaveable { mutableStateOf(repo.sb.baseUrl) }
+    var key by rememberSaveable { mutableStateOf(repo.sb.apiKey) }
+    var err by remember { mutableStateOf<String?>(null) }
+    AuthFrame("ربط التطبيق بمحلّك", "أدخل نفس رابط ومفتاح Supabase المستعملين في برنامج الحاسوب (الإعدادات ← الوضع السحابي).") {
+        OutlinedTextField(
+            url, { url = it }, label = { Text("رابط Supabase") }, singleLine = true, textStyle = ltrField,
+            placeholder = { Text("https://xxxx.supabase.co") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            key, { key = it }, label = { Text("المفتاح العام (anon / publishable)") }, textStyle = ltrField,
+            maxLines = 3, modifier = Modifier.fillMaxWidth(),
+        )
+        err?.let { Text(it, color = HP.Danger) }
+        Button(
+            onClick = {
+                val u = url.trim()
+                err = when {
+                    !u.startsWith("https://") -> "الرابط يجب أن يبدأ بـ https://"
+                    key.isBlank() -> "أدخل المفتاح"
+                    else -> null
+                }
+                if (err == null) { repo.sb.configure(u, key); onDone() }
+            },
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+        ) { Text("متابعة") }
+        Text(
+            "ملاحظة: التطبيق يعمل مع الوضع السحابي فقط. النسخة المحلية تبقى بياناتها على الحاسوب.",
+            color = HP.Muted, fontSize = 12.sp, textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun LoginScreen(repo: Repo, onBack: () -> Unit, onDone: () -> Unit) {
+    var email by rememberSaveable { mutableStateOf(repo.sb.email) }
+    var pass by rememberSaveable { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    AuthFrame("تسجيل الدخول", "استعمل نفس حساب برنامج Hatif Pro") {
+        OutlinedTextField(
+            email, { email = it }, label = { Text("البريد الإلكتروني") }, singleLine = true, textStyle = ltrField,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            pass, { pass = it }, label = { Text("كلمة المرور") }, singleLine = true, textStyle = ltrField,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth(),
+        )
+        err?.let { Text(it, color = HP.Danger, textAlign = TextAlign.Center) }
+        Button(
+            enabled = !busy && email.isNotBlank() && pass.isNotEmpty(),
+            onClick = {
+                busy = true; err = null
+                scope.launch {
+                    try {
+                        repo.sb.signIn(email, pass)
+                        if (repo.shop() == null) {
+                            repo.sb.signOut()
+                            err = "هذا الحساب غير مرتبط بأي محل."
+                        } else onDone()
+                    } catch (e: Exception) {
+                        err = errorText(e)
+                    }
+                    busy = false
+                }
+            },
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+        ) {
+            if (busy) CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
+            else Text("دخول")
+        }
+        TextButton(onClick = onBack) { Text("تغيير مشروع Supabase") }
+    }
+}
+
+private data class Tab(val title: String, val icon: ImageVector)
+
+private val TABS = listOf(
+    Tab("الرئيسية", Icons.Filled.SpaceDashboard),
+    Tab("الصيانة", Icons.Filled.Build),
+    Tab("المخزون", Icons.Filled.Inventory2),
+    Tab("الديون", Icons.Filled.AccountBalanceWallet),
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MainScreen(repo: Repo, onSignOut: () -> Unit) {
+    var tab by rememberSaveable { mutableStateOf(0) }
+    var askLogout by remember { mutableStateOf(false) }
+    val shop = rememberLoad(onAuthLost = onSignOut) { repo.shop() }
+    val s: Shop = (shop.state as? Load.Ok)?.value ?: Shop("", "Hatif Pro", "", "دج")
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(s.name, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        Text(TABS[tab].title, fontSize = 12.sp, color = Color(0xFFCBD5E1))
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { askLogout = true }) {
+                        Icon(Icons.AutoMirrored.Filled.Logout, "خروج", tint = Color.White)
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = HP.Side, titleContentColor = Color.White),
+            )
+        },
+        bottomBar = {
+            NavigationBar(containerColor = HP.Surface) {
+                TABS.forEachIndexed { i, t ->
+                    NavigationBarItem(
+                        selected = tab == i, onClick = { tab = i },
+                        icon = { Icon(t.icon, null) }, label = { Text(t.title) },
+                    )
+                }
+            }
+        },
+        containerColor = HP.Bg,
+    ) { pad ->
+        Box(Modifier.padding(pad).fillMaxSize()) {
+            when (tab) {
+                0 -> DashboardScreen(repo, s, onSignOut) { tab = it }
+                1 -> RepairsScreen(repo, s, onSignOut)
+                2 -> InventoryScreen(repo, s, onSignOut)
+                3 -> DebtsScreen(repo, s, onSignOut)
+            }
+        }
+    }
+
+    if (askLogout) AlertDialog(
+        onDismissRequest = { askLogout = false },
+        title = { Text("تسجيل الخروج") },
+        text = { Text("هل تريد الخروج من الحساب ${repo.sb.email}؟") },
+        confirmButton = { TextButton(onClick = { askLogout = false; onSignOut() }) { Text("خروج", color = HP.Danger) } },
+        dismissButton = { TextButton(onClick = { askLogout = false }) { Text("إلغاء") } },
+    )
+}

@@ -1,0 +1,338 @@
+package com.hatifpro.companion.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.horizontalScroll
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.hatifpro.companion.data.Customer
+import com.hatifpro.companion.data.REPAIR_STATUSES
+import com.hatifpro.companion.data.Repair
+import com.hatifpro.companion.data.Repo
+import com.hatifpro.companion.data.Shop
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+
+private data class RepairsData(val list: List<Repair>, val customers: Map<String, Customer>)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RepairsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
+    var filter by rememberSaveable { mutableStateOf("open") }
+    var q by rememberSaveable { mutableStateOf("") }
+    var openId by rememberSaveable { mutableStateOf<String?>(null) }
+    val l = rememberLoad(filter, onAuthLost = onAuthLost) {
+        coroutineScope {
+            val r = async { repo.repairs(filter) }
+            val c = async { repo.customers() }
+            RepairsData(r.await(), c.await())
+        }
+    }
+
+    openId?.let { id ->
+        val data = (l.state as? Load.Ok)?.value
+        RepairDetail(repo, shop, id, data?.customers.orEmpty(), onAuthLost, onClose = { changed ->
+            openId = null
+            if (changed) l.reload()
+        })
+        return
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        OutlinedTextField(
+            q, { q = it }, singleLine = true,
+            placeholder = { Text("بحث: رقم الوصل، الزبون، الجهاز، IMEI") },
+            leadingIcon = { Icon(Icons.Filled.Search, null) },
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp),
+        )
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf("open" to "غير المسلّمة", "ready" to "جاهزة", "all" to "الكل").forEach { (k, t) ->
+                FilterChip(selected = filter == k, onClick = { filter = k }, label = { Text(t) })
+            }
+        }
+        LoadView(l) { data ->
+            val needle = q.trim().lowercase()
+            val shown = if (needle.isEmpty()) data.list else data.list.filter { r ->
+                val c = r.customerId?.let { data.customers[it] }
+                listOf(r.number.toString(), r.device, r.imei, r.issue, c?.name.orEmpty(), c?.phone.orEmpty())
+                    .any { it.lowercase().contains(needle) }
+            }
+            PullToRefreshBox(isRefreshing = l.refreshing, onRefresh = l.reload, modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (shown.isEmpty()) item { EmptyState("لا توجد صيانات") }
+                    items(shown, key = { it.id }) { r ->
+                        RepairRow(r, r.customerId?.let { data.customers[it] }, shop.currency) { openId = r.id }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RepairRow(r: Repair, c: Customer?, cur: String, onClick: () -> Unit) {
+    val (bg, fg) = statusColors(r.status)
+    Card(Modifier.clickable(onClick = onClick)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("#${r.number}  ${r.device}", fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+                Pill(STATUS_LABEL[r.status] ?: r.status, bg, fg)
+            }
+            Text(r.issue, color = HP.Muted, fontSize = 13.sp, maxLines = 2)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(c?.name ?: "—", fontSize = 13.sp)
+                val cost = if (r.status == "delivered") r.finalCost else r.estimatedCost
+                if (cost > 0) Text(money(cost, cur), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+private data class DetailData(val r: Repair, val parts: Double, val partsList: List<com.hatifpro.companion.data.RepairPart>, val deposits: Double)
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun RepairDetail(
+    repo: Repo, shop: Shop, id: String, customers: Map<String, Customer>,
+    onAuthLost: () -> Unit, onClose: (changed: Boolean) -> Unit,
+) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var changed by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var deliver by remember { mutableStateOf(false) }
+    BackHandler { onClose(changed) }
+
+    val l = rememberLoad(id, onAuthLost = onAuthLost) {
+        coroutineScope {
+            val r = async { repo.repair(id) ?: throw IllegalStateException("الصيانة غير موجودة") }
+            val p = async { repo.repairParts(id) }
+            val d = async { repo.repairDeposits(id) }
+            val parts = p.await()
+            DetailData(r.await(), parts.sumOf { it.qty * it.unitPrice }, parts, d.await())
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
+            IconButton(onClick = { onClose(changed) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "رجوع") }
+            Text("تفاصيل الصيانة", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        }
+        LoadView(l) { data ->
+            val r = data.r
+            val c = r.customerId?.let { customers[it] }
+            val amount = maxOf(r.estimatedCost, data.parts)
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Card {
+                    Column {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("وصل رقم #${r.number}", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                            val (bg, fg) = statusColors(r.status)
+                            Pill(STATUS_LABEL[r.status] ?: r.status, bg, fg)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        KV("الجهاز", r.device)
+                        KV("IMEI / الرقم التسلسلي", r.imei, ltr = true)
+                        KV("العطل المُبلَّغ", r.issue)
+                        KV("حالة الجهاز", r.condition)
+                        KV("الملحقات", r.accessories)
+                        KV("رمز القفل", r.passcode, ltr = true)
+                        KV("الفني", r.technician)
+                        KV("ملاحظات", r.notes)
+                        KV("تاريخ الاستلام", r.createdAt.take(10), ltr = true)
+                        if (r.warrantyDays > 0) KV("الضمان", "${r.warrantyDays} يوم")
+                    }
+                }
+                Card {
+                    Column {
+                        KV("التكلفة التقديرية", money(r.estimatedCost, shop.currency))
+                        if (data.parts > 0) KV("القطع المستعملة", money(data.parts, shop.currency))
+                        data.partsList.forEach { KV("• ${it.name}", "${qty(it.qty)} × ${money(it.unitPrice, shop.currency)}") }
+                        KV("العربون المدفوع", money(data.deposits, shop.currency))
+                        if (r.status == "delivered") KV("التكلفة النهائية", money(r.finalCost, shop.currency))
+                    }
+                }
+                if (c != null) Card {
+                    Column {
+                        KV("الزبون", c.name)
+                        KV("الهاتف", c.phone, ltr = true)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                            OutlinedButton(onClick = { dial(ctx, c.phone) }) {
+                                Icon(Icons.Filled.Call, null); Spacer(Modifier.width(6.dp)); Text("اتصال")
+                            }
+                            Button(
+                                onClick = { openWhatsApp(ctx, c.phone, readyMessage(r, c, shop)) },
+                                colors = ButtonDefaults.buttonColors(containerColor = HP.Success),
+                            ) { Text("واتساب: الجهاز جاهز") }
+                        }
+                    }
+                }
+
+                val closed = r.status == "delivered" || r.status == "cancelled"
+                if (!closed) {
+                    Text("تغيير الحالة", fontWeight = FontWeight.Bold, color = HP.Muted)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        REPAIR_STATUSES.filter { it != "delivered" }.forEach { st ->
+                            FilterChip(
+                                selected = r.status == st, enabled = !busy,
+                                onClick = {
+                                    if (st == r.status) return@FilterChip
+                                    busy = true
+                                    scope.launch {
+                                        try {
+                                            repo.setRepairStatus(r, st)
+                                            changed = true
+                                            toast(ctx, "تم: ${STATUS_LABEL[st]}")
+                                            l.reload()
+                                            if (st == "ready" && c != null && waPhone(c.phone).isNotEmpty()) {
+                                                openWhatsApp(ctx, c.phone, readyMessage(r, c, shop))
+                                            }
+                                        } catch (e: Exception) {
+                                            toast(ctx, errorText(e))
+                                        }
+                                        busy = false
+                                    }
+                                },
+                                label = { Text(STATUS_LABEL[st] ?: st) },
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = { deliver = true }, enabled = !busy,
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                    ) { Text("تسليم الجهاز للزبون") }
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+
+            if (deliver) DeliverDialog(
+                initialFinal = amount, deposits = data.deposits, cur = shop.currency,
+                onDismiss = { deliver = false },
+            ) { final, paid, method ->
+                deliver = false
+                busy = true
+                scope.launch {
+                    try {
+                        repo.deliverRepair(r.id, final, paid, method)
+                        changed = true
+                        toast(ctx, "تم تسليم الجهاز")
+                        l.reload()
+                    } catch (e: Exception) {
+                        toast(ctx, errorText(e))
+                    }
+                    busy = false
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DeliverDialog(
+    initialFinal: Double, deposits: Double, cur: String,
+    onDismiss: () -> Unit, onConfirm: (Double, Double, String) -> Unit,
+) {
+    var final by remember { mutableStateOf(qty(initialFinal)) }
+    val due = ((final.replace(',', '.').toDoubleOrNull() ?: 0.0) - deposits).coerceAtLeast(0.0)
+    var paid by remember { mutableStateOf(qty(due)) }
+    var method by remember { mutableStateOf("cash") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("تسليم الجهاز") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    final, { final = it; paid = qty(((it.replace(',', '.').toDoubleOrNull() ?: 0.0) - deposits).coerceAtLeast(0.0)) },
+                    label = { Text("التكلفة النهائية") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                )
+                KV("العربون المدفوع", money(deposits, cur))
+                KV("المبلغ المستحق", money(due, cur))
+                OutlinedTextField(
+                    paid, { paid = it }, label = { Text("المدفوع الآن") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("cash" to "نقدًا", "ccp" to "CCP / بريدي موب", "card" to "بطاقة", "transfer" to "تحويل بنكي").forEach { (k, t) ->
+                        FilterChip(selected = method == k, onClick = { method = k }, label = { Text(t) })
+                    }
+                }
+                Text("الباقي غير المدفوع يُسجَّل دَينًا على الزبون.", fontSize = 12.sp, color = HP.Muted)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onConfirm(
+                    final.replace(',', '.').toDoubleOrNull() ?: 0.0,
+                    paid.replace(',', '.').toDoubleOrNull() ?: 0.0,
+                    method,
+                )
+            }) { Text("تأكيد التسليم") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } },
+    )
+}
+
+/** Desktop default template "waTpl_ready". */
+private fun readyMessage(r: Repair, c: Customer, shop: Shop): String {
+    val amount = if (r.finalCost > 0) r.finalCost else r.estimatedCost
+    return "السلام عليكم ${c.name}،\nجهازك ${r.device} (وصل رقم ${r.number}) جاهز للاستلام ✅\n" +
+        "المبلغ: ${money(amount, shop.currency)}\n${shop.name} — ${shop.phone}"
+}
