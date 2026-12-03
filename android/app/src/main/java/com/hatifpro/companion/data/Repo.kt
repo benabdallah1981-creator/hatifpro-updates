@@ -31,6 +31,9 @@ data class StmtRow(
 )
 
 data class SaleItem(val name: String, val qty: Double, val unitPrice: Double)
+
+/** Items and discount of one sale, for printing under its statement line. */
+data class SaleLines(val items: List<SaleItem>, val discount: Double)
 data class SaleDetail(
     val number: Long, val date: String, val subtotal: Double, val discount: Double,
     val total: Double, val paid: Double, val method: String, val items: List<SaleItem>,
@@ -198,6 +201,21 @@ class Repo(val sb: Supabase) {
     fun epoch(iso: String): Long = try {
         OffsetDateTime.parse(normalizeIso(iso)).toInstant().toEpochMilli()
     } catch (_: Exception) { 0L }
+
+    /** Items (and discount) of many sales at once, chunked to keep URLs short. */
+    suspend fun saleLinesFor(saleIds: List<String>): Map<String, SaleLines> {
+        if (saleIds.isEmpty()) return emptyMap()
+        val items = HashMap<String, MutableList<SaleItem>>()
+        val discounts = HashMap<String, Double>()
+        saleIds.distinct().chunked(80).forEach { chunk ->
+            val inList = chunk.joinToString(",")
+            sb.select("sale_items", "select=*&sale_id=in.($inList)").forEach {
+                items.getOrPut(it.s("sale_id")) { ArrayList() }.add(SaleItem(it.s("name"), it.d("qty"), it.d("unit_price")))
+            }
+            sb.select("sales", "select=*&id=in.($inList)").forEach { discounts[it.s("id")] = it.d("discount") }
+        }
+        return saleIds.associateWith { SaleLines(items[it].orEmpty(), discounts[it] ?: 0.0) }
+    }
 
     suspend fun saleDetail(saleId: String): SaleDetail? = coroutineScope {
         val id = Supabase.enc(saleId)

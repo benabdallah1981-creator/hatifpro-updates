@@ -13,6 +13,7 @@ import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.core.content.FileProvider
+import com.hatifpro.companion.data.SaleLines
 import com.hatifpro.companion.data.Shop
 import com.hatifpro.companion.data.StmtRow
 import java.io.File
@@ -32,6 +33,7 @@ data class StatementView(
     val rows: List<StmtRow>,
     val balance: Double,
     val endBalance: Double? = null, // set when the period ends before today
+    val saleLines: Map<String, SaleLines> = emptyMap(), // filled just before building the PDF
 )
 
 /**
@@ -116,7 +118,7 @@ object StatementPdf {
                     if (v.customerPhone.isNotBlank()) append("   •   الهاتف: ⁦").append(v.customerPhone).append("⁩")
                     append("\nالفترة: ").append(v.periodLabel)
                     append("   •   المبالغ بـ ").append(shop.currency)
-                    append("\nتاريخ الإصدار: ").append(LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")))
+                    append("\nتاريخ الإصدار: \u2066").append(LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))).append("\u2069")
                 }
                 y += drawText(info, M, y, W - 2 * M, text, Layout.Alignment.ALIGN_NORMAL, maxLines = 4)
                 y += 12
@@ -154,6 +156,24 @@ object StatementPdf {
             c.drawLine(M, y, W - M, y, line)
         }
 
+        val small = TextPaint(muted).apply { textSize = 8f }
+
+        /** Indented grey line under a sale, inside the label column. */
+        fun subRow(s: String) {
+            val w = (colW[1] - 14).toInt()
+            val lay = StaticLayout.Builder.obtain(s, 0, s.length, small, w)
+                .setTextDirection(TextDirectionHeuristics.RTL).setMaxLines(2)
+                .setEllipsize(TextUtils.TruncateAt.END).setIncludePad(false).build()
+            val h = lay.height + 3f
+            if (y + h > H - M - 20) {
+                c.drawText("صفحة $pageNo", W / 2f, H - M / 2, pageNum)
+                newPage()
+            }
+            val x = W - M - colW[0] - colW[1] + 3
+            c.save(); c.translate(x, y + 1); lay.draw(c); c.restore()
+            y += h
+        }
+
         newPage()
         if (v.opening != null) row("", "الرصيد السابق", "", "", amt(v.opening), shade = false, emphasis = true)
         v.rows.forEachIndexed { i, r ->
@@ -163,6 +183,16 @@ object StatementPdf {
                 if (r.credit > 0) amt(r.credit) else "",
                 amt(r.running), shade = i % 2 == 1,
             )
+            r.saleId?.let { v.saleLines[it] }?.let { sl ->
+                sl.items.forEach { it2 ->
+                    subRow("• ${it2.name}   \u2066${amt(it2.qty)} × ${amt(it2.unitPrice)} = ${amt(it2.qty * it2.unitPrice)}\u2069")
+                }
+                if (sl.discount > 0.009) subRow("• تخفيض: \u2066−${amt(sl.discount)}\u2069")
+                if (sl.items.isNotEmpty() || sl.discount > 0.009) {
+                    y += 2
+                    c.drawLine(M, y, W - M, y, line)
+                }
+            }
         }
         val totalDebit = v.rows.sumOf { it.debit }
         val totalCredit = v.rows.sumOf { it.credit }

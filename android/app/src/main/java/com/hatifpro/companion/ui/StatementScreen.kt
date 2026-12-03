@@ -230,7 +230,9 @@ fun StatementScreen(repo: Repo, shop: Shop, who: Balance, onAuthLost: () -> Unit
                                 pdfBusy = true
                                 scope.launch {
                                     try {
-                                        val f = withContext(Dispatchers.Default) { StatementPdf.build(ctx, shop, view, ::dateOf) }
+                                        val lines = repo.saleLinesFor(view.rows.mapNotNull { it.saleId })
+                                        val full = view.copy(saleLines = lines)
+                                        val f = withContext(Dispatchers.Default) { StatementPdf.build(ctx, shop, full, ::dateOf) }
                                         StatementPdf.shareFile(ctx, f, who.name)
                                     } catch (e: Exception) {
                                         toast(ctx, "تعذّر إنشاء ملف PDF: ${e.message ?: ""}")
