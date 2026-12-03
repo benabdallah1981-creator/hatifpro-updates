@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -77,6 +78,7 @@ fun DebtsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
     var picker by remember { mutableStateOf<String?>(null) } // "pay" | "stmt"
     var saved by remember { mutableStateOf<SavedPayment?>(null) }
     var stmtFor by remember { mutableStateOf<Balance?>(null) }
+    var q by rememberSaveable { mutableStateOf("") }
 
     stmtFor?.let { who ->
         StatementScreen(repo, shop, who, onAuthLost) { changed ->
@@ -91,7 +93,20 @@ fun DebtsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
             FilterChip(selected = kind == "customer", onClick = { kind = "customer" }, label = { Text("ديون الزبائن (لنا)") })
             FilterChip(selected = kind == "supplier", onClick = { kind = "supplier" }, label = { Text("ديون الموردين (علينا)") })
         }
-        LoadView(l) { list ->
+        OutlinedTextField(
+            q, { q = it }, singleLine = true,
+            placeholder = { Text("بحث بالاسم أو الهاتف") },
+            leadingIcon = { Icon(Icons.Filled.Search, null) },
+            trailingIcon = { if (q.isNotEmpty()) IconButton(onClick = { q = "" }) { Icon(Icons.Filled.Clear, "مسح") } },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+        )
+        LoadView(l) { all ->
+            val needle = q.trim().lowercase()
+            val needleDigits = needle.filter { it.isDigit() }
+            val list = if (needle.isEmpty()) all else all.filter { b ->
+                b.name.lowercase().contains(needle) ||
+                    (needleDigits.isNotEmpty() && b.phone.filter { it.isDigit() }.contains(needleDigits))
+            }
             PullToRefreshBox(isRefreshing = l.refreshing, onRefresh = l.reload, modifier = Modifier.fillMaxSize()) {
                 LazyColumn(
                     Modifier.fillMaxSize(),
@@ -101,17 +116,20 @@ fun DebtsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
                     if (kind == "customer") item {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = { picker = "pay" }, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Filled.Payments, null); Spacer(Modifier.width(6.dp)); Text("دفعة من زبون")
+                                Icon(Icons.Filled.Payments, null); Spacer(Modifier.width(6.dp)); Text("دفعة", maxLines = 1)
                             }
                             OutlinedButton(onClick = { picker = "stmt" }, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.AutoMirrored.Filled.ReceiptLong, null); Spacer(Modifier.width(6.dp)); Text("كشف حساب زبون")
+                                Icon(Icons.AutoMirrored.Filled.ReceiptLong, null); Spacer(Modifier.width(6.dp)); Text("كشف حساب", maxLines = 1)
                             }
                         }
                     }
                     item {
                         Card {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("المجموع (${list.size})", fontWeight = FontWeight.Bold)
+                                Text(
+                                    if (needle.isEmpty()) "المجموع (${all.size})" else "المجموع (${list.size} من ${all.size})",
+                                    fontWeight = FontWeight.Bold,
+                                )
                                 Text(
                                     money(list.sumOf { it.balance }, shop.currency),
                                     fontWeight = FontWeight.Bold, color = HP.Danger,
@@ -119,7 +137,7 @@ fun DebtsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
                             }
                         }
                     }
-                    if (list.isEmpty()) item { EmptyState("لا توجد ديون 👌") }
+                    if (list.isEmpty()) item { EmptyState(if (needle.isEmpty()) "لا توجد ديون 👌" else "لا توجد نتائج") }
                     items(list, key = { it.id }) { b ->
                         val isCustomer = kind == "customer"
                         DebtRow(
