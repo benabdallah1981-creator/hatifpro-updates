@@ -63,7 +63,8 @@ jobs:
       - name: Show signing certificate
         run: |
           if [ -n "$KS_B64" ]; then echo "Signed with the release key (HP_KEYSTORE_BASE64)."; else echo "::warning::No release key secret: APK signed with a temporary debug key."; fi
-          keytool -printcert -jarfile out/*.apk | grep -E "SHA-256|Owner" || true
+          SIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          "$SIGNER" verify --print-certs out/*.apk | grep -E "SHA-256|DN" || true
 
       - uses: actions/upload-artifact@v4
         with:
