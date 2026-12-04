@@ -1,6 +1,10 @@
 package com.hatifpro.companion.ui
 
 import android.content.SharedPreferences
+import java.time.Instant
+import com.hatifpro.companion.data.ApiException
+import com.hatifpro.companion.data.SaleResult
+import com.hatifpro.companion.data.isConnectionError
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -82,6 +86,36 @@ class PosState(private val store: SharedPreferences? = null) {
     var wholesale by mutableStateOf(false)
 
     init { restore() }
+
+    /** A sale sent but not confirmed (connection lost): checked before any new attempt. */
+    class Pending(val since: Instant, val known: Set<String>, val customerId: String?, val total: Double, val items: Map<String, Double>)
+
+    var pending: Pending?
+        get() {
+            val raw = store?.getString("pending", null) ?: return null
+            return runCatching {
+                val o = JSONObject(raw)
+                val it = o.getJSONObject("items")
+                Pending(
+                    Instant.parse(o.getString("since")),
+                    o.getJSONArray("known").let { a -> (0 until a.length()).map { a.getString(it) }.toSet() },
+                    o.optString("customer").ifBlank { null },
+                    o.getDouble("total"),
+                    it.keys().asSequence().associateWith { k -> it.getDouble(k) },
+                )
+            }.getOrNull()
+        }
+        set(v) {
+            val st = store ?: return
+            if (v == null) { st.edit().remove("pending").commit(); return }
+            val o = JSONObject()
+                .put("since", v.since.toString())
+                .put("known", JSONArray(v.known.toList()))
+                .put("customer", v.customerId ?: "")
+                .put("total", v.total)
+                .put("items", JSONObject(v.items as Map<*, *>))
+            st.edit().putString("pending", o.toString()).commit()
+        }
 
     /** Saved on the phone so the cart survives leaving the app (Android may close it in the background). */
     fun save() {
@@ -380,8 +414,37 @@ private fun CheckoutDialog(
         busy = true
         val c = customer
         val lines = pos.lines.toList()
+        val items = lines.groupBy { it.product.id }.mapValues { e -> e.value.sumOf { it.qty } }
         try {
-            val res = repo.createSale(c?.id, disc, minOf(paid, total), method, lines)
+            // 1) An earlier attempt may have been saved although the phone got no answer.
+            pos.pending?.let { pd ->
+                val found = try {
+                    repo.findSavedSale(pd.since, pd.known, pd.customerId, pd.total, pd.items)
+                } catch (_: Exception) { throw ApiException(0, "CHECK_FAILED") }
+                pos.pending = null
+                if (found != null) {
+                    toast(ctx, tr("البيعة السابقة سُجّلت فعلًا، لم تُرسل مرة ثانية."))
+                    onDone(found.number)
+                    busy = false
+                    return
+                }
+            }
+            // 2) Note what exists now, then send.
+            val since = Instant.now().minusSeconds(600)
+            val known = repo.saleIdsSince(since)
+            pos.pending = PosState.Pending(since, known, c?.id, total, items)
+            val res: SaleResult = try {
+                repo.createSale(c?.id, disc, minOf(paid, total), method, lines)
+            } catch (e: ApiException) {
+                if (!isConnectionError(e)) { pos.pending = null; throw e }
+                // 3) Connection lost: look for the sale before reporting anything.
+                val found = try {
+                    repo.findSavedSale(since, known, c?.id, total, items)
+                } catch (_: Exception) { throw ApiException(0, "CHECK_FAILED") }
+                pos.pending = null
+                found ?: throw ApiException(0, "NOT_SAVED")
+            }
+            pos.pending = null
             val extra = if (c != null) (paid - total).coerceAtLeast(0.0) else 0.0
             if (c != null && extra > 0.009) {
                 try { repo.extraPayment(c.id, extra, method, res) } catch (e: Exception) {
@@ -562,5 +625,18 @@ private fun applyChanges(pos: PosState, list: List<CartChange>) {
         if (ch.removed || n == null) { pos.lines.removeAt(i); return@forEach }
         val typedByHand = l.unitPrice != pos.priceOf(l.product)
         pos.lines[i] = l.copy(product = n, unitPrice = if (typedByHand) l.unitPrice else pos.priceOf(n))
+    }
+}
+
+/** On app start: settle a sale left unconfirmed (app closed or connection lost while selling). */
+suspend fun settlePendingSale(repo: Repo, pos: PosState, ctx: android.content.Context) {
+    val pd = pos.pending ?: return
+    val found = try {
+        repo.findSavedSale(pd.since, pd.known, pd.customerId, pd.total, pd.items)
+    } catch (_: Exception) { return } // still offline: try again next time
+    pos.pending = null
+    if (found != null) {
+        pos.lines.clear()
+        toast(ctx, if (found.number != null) tr("آخر بيعة سُجّلت فعلًا ✅ فاتورة رقم {0}", found.number) else tr("آخر بيعة سُجّلت فعلًا ✅"))
     }
 }

@@ -2,7 +2,13 @@ package com.hatifpro.companion.ui
 
 import android.content.Context
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
 import androidx.compose.animation.Crossfade
+import com.hatifpro.companion.data.Updater
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
@@ -221,6 +227,10 @@ private fun MainScreen(repo: Repo, lock: AppLock, onAuthLost: () -> Unit, onSign
     var askLogout by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     val pos = remember { PosState(ctx.getSharedPreferences("hp_cart", Context.MODE_PRIVATE)) }
+    // Look for a newer version of this app (at most every 6 hours).
+    LaunchedEffect(Unit) { runCatching { Updater.check(ctx, force = false) } }
+    // A sale left unconfirmed last time is checked once the app is open.
+    LaunchedEffect(pos) { settlePendingSale(repo, pos, ctx) }
     // Save the cart whenever it changes.
     LaunchedEffect(pos) {
         snapshotFlow { pos.lines.toList() to pos.wholesale }.collect { pos.save() }
@@ -260,8 +270,10 @@ private fun MainScreen(repo: Repo, lock: AppLock, onAuthLost: () -> Unit, onSign
         },
         containerColor = HP.Bg,
     ) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize()) {
+        if (tab == 0) UpdateBanner()
         // Soft cross-fade between tabs.
-        Crossfade(targetState = tab, animationSpec = tween(220), modifier = Modifier.padding(pad).fillMaxSize(), label = "tab") { shown ->
+        Crossfade(targetState = tab, animationSpec = tween(220), modifier = Modifier.weight(1f).fillMaxWidth(), label = "tab") { shown ->
             when (shown) {
                 0 -> DashboardScreen(repo, s, onAuthLost) { tab = it }
                 1 -> PosScreen(repo, s, pos, onAuthLost)
@@ -269,6 +281,7 @@ private fun MainScreen(repo: Repo, lock: AppLock, onAuthLost: () -> Unit, onSign
                 3 -> InventoryScreen(repo, s, onAuthLost)
                 4 -> DebtsScreen(repo, s, onAuthLost)
             }
+        }
         }
     }
 
@@ -286,5 +299,36 @@ private fun MainScreen(repo: Repo, lock: AppLock, onAuthLost: () -> Unit, onSign
     when {
         firstSetup || !lock.hasPin -> PinSetup(lock, s.name, mandatory = true, onDone = { firstSetup = false })
         lock.locked -> LockOverlay(lock, s.name, onForgot = onSignOut)
+    }
+}
+
+/** "New version available" strip with download progress. */
+@Composable
+private fun UpdateBanner() {
+    val info = Updater.available ?: return
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prog = Updater.progress
+    Column(Modifier.fillMaxWidth().background(HP.Primary50).padding(horizontal = 14.dp, vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.SystemUpdate, null, tint = HP.Primary)
+            Spacer(Modifier.width(10.dp))
+            Text(tr("نسخة جديدة {0} متوفرة", info.name), color = HP.Text, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            if (prog == null) ActionButton(tr("تحديث"), HP.Primary) {
+                if (!Updater.canInstall(ctx)) {
+                    toast(ctx, tr("اسمح لـ Hatif Pro بتثبيت التطبيقات، ثم ارجع واضغط «تحديث» مرة أخرى."))
+                    Updater.openInstallPermission(ctx)
+                    return@ActionButton
+                }
+                scope.launch {
+                    try { Updater.downloadAndInstall(ctx, info) } catch (e: Exception) { toast(ctx, errorText(e)) }
+                }
+            }
+        }
+        if (prog != null) {
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(progress = { prog }, modifier = Modifier.fillMaxWidth(), color = HP.Primary)
+            Text(tr("جارٍ التحميل… {0}%", (prog * 100).toInt()), color = HP.Muted, fontSize = 12.sp)
+        }
     }
 }

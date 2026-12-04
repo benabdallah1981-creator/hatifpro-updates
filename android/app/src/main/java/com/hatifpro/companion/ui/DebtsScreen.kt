@@ -257,6 +257,8 @@ internal fun PaymentDialog(
     val cur = shop.currency
     val scope = rememberCoroutineScope()
     var negative by remember { mutableStateOf(false) }
+    // Kept across retries of this dialog so a lost connection never records the payment twice.
+    val guard = remember { com.hatifpro.companion.data.PayGuard() }
     var amountText by remember { mutableStateOf("") }
     var method by remember { mutableStateOf("cash") }
     var note by remember { mutableStateOf("") }
@@ -273,7 +275,7 @@ internal fun PaymentDialog(
         busy = true; err = null
         scope.launch {
             try {
-                repo.customerPayment(who.id, signed, method, note)
+                repo.customerPayment(who.id, signed, method, note, guard)
                 onSaved(signed, newBal)
             } catch (e: Exception) {
                 err = errorText(e)

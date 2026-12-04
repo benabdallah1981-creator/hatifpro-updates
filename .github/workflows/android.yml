@@ -2,9 +2,14 @@ name: Android companion APK
 
 # Builds the Hatif Pro Android companion app.
 # - Every push touching android/ builds an APK and attaches it as a workflow artifact.
-# - Run manually ("Run workflow") with a version to publish a GitHub release
-#   tagged android-vX.Y.Z. That release is NEVER marked "latest", so the desktop
-#   updater (which reads releases/latest/download/latest.json) is unaffected.
+# - Every build signed with the release key is also published to the fixed release
+#   "android" (a PRE-release, never "latest"): HatifPro-Companion.apk + version.json.
+#   The app checks version.json to offer in-app updates; the fixed download link is
+#   .../releases/download/android/HatifPro-Companion.apk
+# - Run manually ("Run workflow") with a version to also publish a release
+#   tagged android-vX.Y.Z.
+# None of these releases is ever marked "latest", so the desktop updater (which reads
+# releases/latest/download/latest.json) is unaffected.
 on:
   push:
     branches: ['**']
@@ -71,6 +76,29 @@ jobs:
           name: HatifPro-Companion-${{ env.HP_VERSION_NAME }}
           path: android/out/*.apk
 
+      - name: Publish to the fixed download link (pre-release "android", never latest)
+        if: env.KS_B64 != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p pub
+          cp "out/HatifPro-Companion-${HP_VERSION_NAME}.apk" pub/HatifPro-Companion.apk
+          SIZE=$(stat -c %s pub/HatifPro-Companion.apk)
+          SHA=$(sha256sum pub/HatifPro-Companion.apk | cut -d' ' -f1)
+          printf '{"versionCode":%s,"versionName":"%s","size":%s,"sha256":"%s"}\n' \
+            "$HP_VERSION_CODE" "$HP_VERSION_NAME" "$SIZE" "$SHA" > pub/version.json
+          cat pub/version.json
+          # Never replace a newer published build with an older one (parallel runs).
+          CUR=$(curl -fsL "https://github.com/${GITHUB_REPOSITORY}/releases/download/android/version.json" | jq -r '.versionCode // 0' 2>/dev/null || echo 0)
+          [ -z "$CUR" ] && CUR=0
+          if [ "$CUR" -ge "$HP_VERSION_CODE" ]; then echo "Published build $CUR is not older; skipping."; exit 0; fi
+          if ! gh release view android >/dev/null 2>&1; then
+            gh release create android --title "Hatif Pro Android" \
+              --notes "تطبيق أندرويد المرافق لبرنامج Hatif Pro. رابط التحميل الثابت: HatifPro-Companion.apk" \
+              --target "${GITHUB_SHA}" --prerelease --latest=false
+          fi
+          gh release upload android pub/HatifPro-Companion.apk pub/version.json --clobber
+
       - name: Publish release (not latest)
         if: github.event.inputs.version != ''
         env:
@@ -80,4 +108,4 @@ jobs:
             --title "Hatif Pro Android ${HP_VERSION_NAME}" \
             --notes "تطبيق أندرويد المرافق لبرنامج Hatif Pro (الوضع السحابي)." \
             --target "${GITHUB_SHA}" \
-            --latest=false
+            --prerelease --latest=false

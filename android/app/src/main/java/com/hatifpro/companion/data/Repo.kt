@@ -24,6 +24,15 @@ data class Customer(
 /** One line of the phone cart; same shape the desktop POS sends to create_sale. */
 data class CartLine(val product: Product, val qty: Double, val unitPrice: Double)
 
+/** Snapshot kept between retries of one payment, so a retry never records it twice. */
+class PayGuard {
+    var state: Pair<Instant, Set<String>>? = null
+    var tried = false
+}
+
+/** Connection lost, or a gateway error after which the server may still have saved the request. */
+fun isConnectionError(e: ApiException) = e.status == 0 || e.status in 502..504
+
 data class SaleResult(val id: String?, val number: Long?)
 
 /** One statement line, built exactly like the desktop's customer "كشف الحساب". */
@@ -121,6 +130,76 @@ class Repo(val sb: Supabase) {
      * Same call as the desktop POS: rpc create_sale(p) — the server checks stock, decrements it,
      * writes sale_items with cost, and records the customer payment.
      */
+    // ---------- Protection against double recording ----------
+    // When the connection drops after the server saved something but before the answer
+    // reached the phone, the phone must not send it again. Before sending we note which
+    // matching rows already exist; after a connection error we look for a new one.
+
+    /** Ids of sales created since [since] (taken just before sending a sale). */
+    suspend fun saleIdsSince(since: Instant): Set<String> =
+        sb.select("sales", "select=id&created_at=gte.${Supabase.enc(DateTimeFormatter.ISO_INSTANT.format(since))}")
+            .map { it.s("id") }.toSet()
+
+    /**
+     * A sale created after the snapshot [known] with the same customer, total and items, or null.
+     * Items are compared as product → quantity.
+     */
+    suspend fun findSavedSale(
+        since: Instant, known: Set<String>, customerId: String?, total: Double, items: Map<String, Double>,
+    ): SaleResult? {
+        val q = "select=*&created_at=gte.${Supabase.enc(DateTimeFormatter.ISO_INSTANT.format(since))}" +
+            (if (customerId != null) "&customer_id=eq.${Supabase.enc(customerId)}" else "&customer_id=is.null")
+        val cands = sb.select("sales", q).filter { it.s("id") !in known && Math.abs(it.d("total") - total) < 0.01 }
+        for (c in cands) {
+            val its = sb.select("sale_items", "select=*&sale_id=eq.${Supabase.enc(c.s("id"))}")
+            val got = its.groupBy { it.s("product_id") }.mapValues { e -> e.value.sumOf { it.d("qty") } }
+            if (got.keys == items.keys && got.all { (k, v) -> Math.abs(v - (items[k] ?: 0.0)) < 0.001 }) {
+                return SaleResult(c.s("id"), if (c.isNull("number")) null else c.optLong("number"))
+            }
+        }
+        return null
+    }
+
+    /** Ids of this customer's payments created since [since]. */
+    suspend fun paymentIdsSince(customerId: String, since: Instant): Set<String> =
+        sb.select(
+            "payments",
+            "select=id&party_type=eq.customer&party_id=eq.${Supabase.enc(customerId)}" +
+                "&created_at=gte.${Supabase.enc(DateTimeFormatter.ISO_INSTANT.format(since))}",
+        ).map { it.s("id") }.toSet()
+
+    /** True if a payment of [amount] for this customer appeared after the snapshot [known]. */
+    suspend fun paymentSaved(customerId: String, amount: Double, since: Instant, known: Set<String>): Boolean =
+        sb.select(
+            "payments",
+            "select=*&party_type=eq.customer&party_id=eq.${Supabase.enc(customerId)}" +
+                "&created_at=gte.${Supabase.enc(DateTimeFormatter.ISO_INSTANT.format(since))}",
+        ).any { it.s("id") !in known && Math.abs(it.d("amount") - amount) < 0.01 }
+
+    /**
+     * Inserts a payment once: on a connection error it checks whether the server saved it
+     * before reporting a failure. [guard] keeps the snapshot between retries of the same dialog.
+     */
+    suspend fun paymentOnce(customerId: String, amount: Double, guard: PayGuard, insert: suspend () -> Unit) {
+        val g = guard.state ?: run {
+            val since = Instant.now().minusSeconds(600)
+            (since to paymentIdsSince(customerId, since)).also { guard.state = it }
+        }
+        if (guard.tried && paymentSaved(customerId, amount, g.first, g.second)) return
+        guard.tried = true
+        try {
+            insert()
+        } catch (e: ApiException) {
+            if (!isConnectionError(e)) throw e
+            if (savedAfterError { paymentSaved(customerId, amount, g.first, g.second) }) return
+            throw ApiException(0, "NOT_SAVED")
+        }
+    }
+
+    /** After a connection error: true if found, false if surely not saved, throws CHECK_FAILED if unknown. */
+    suspend fun savedAfterError(check: suspend () -> Boolean): Boolean =
+        try { check() } catch (_: Exception) { throw ApiException(0, "CHECK_FAILED") }
+
     suspend fun createSale(
         customerId: String?, discount: Double, paid: Double, method: String, lines: List<CartLine>,
     ): SaleResult {
@@ -145,7 +224,10 @@ class Repo(val sb: Supabase) {
     }
 
     /** Desktop behaviour: money paid above the sale total goes to the customer's old debt. */
-    suspend fun extraPayment(customerId: String, amount: Double, method: String, sale: SaleResult) {
+    suspend fun extraPayment(customerId: String, amount: Double, method: String, sale: SaleResult) =
+        paymentOnce(customerId, amount, PayGuard()) { extraPaymentRaw(customerId, amount, method, sale) }
+
+    private suspend fun extraPaymentRaw(customerId: String, amount: Double, method: String, sale: SaleResult) {
         val row = JSONObject()
             .put("party_type", "customer").put("party_id", customerId)
             .put("amount", amount).put("method", method).put("ref_type", "manual")
@@ -158,7 +240,10 @@ class Repo(val sb: Supabase) {
      * Customer payment exactly as the desktop "إضافة دفعة (Versement)" saves it.
      * amount > 0: the customer paid (debt goes down); amount < 0: added to the debt.
      */
-    suspend fun customerPayment(customerId: String, amount: Double, method: String, note: String?) {
+    suspend fun customerPayment(customerId: String, amount: Double, method: String, note: String?, guard: PayGuard = PayGuard()) =
+        paymentOnce(customerId, amount, guard) { customerPaymentRaw(customerId, amount, method, note) }
+
+    private suspend fun customerPaymentRaw(customerId: String, amount: Double, method: String, note: String?) {
         val row = JSONObject()
             .put("party_type", "customer").put("party_id", customerId)
             .put("amount", amount).put("method", method).put("ref_type", "manual")

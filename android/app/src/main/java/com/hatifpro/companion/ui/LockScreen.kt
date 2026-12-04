@@ -64,6 +64,9 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.hatifpro.companion.R
 import com.hatifpro.companion.data.AppLock
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import com.hatifpro.companion.data.Updater
 import kotlinx.coroutines.delay
 
 // ---------- Fingerprint (Android BiometricPrompt) ----------
@@ -323,6 +326,8 @@ fun SecuritySettings(lock: AppLock, shopName: String, onClose: () -> Unit) {
     var bio by remember { mutableStateOf(lock.biometric) }
     var timeout by remember { mutableStateOf(lock.timeoutSec) }
     var step by remember { mutableStateOf("menu") } // menu | verify | newpin
+    var checking by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     var entered by remember { mutableStateOf("") }
     var err by remember { mutableStateOf(false) }
 
@@ -398,7 +403,21 @@ fun SecuritySettings(lock: AppLock, shopName: String, onClose: () -> Unit) {
                         }
                     }
                     HorizontalDivider()
-                    Text(tr("الإصدار {0}", appVersion(ctx)), color = HP.Muted, fontSize = 12.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(tr("الإصدار {0}", appVersion(ctx)), color = HP.Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        TextButton(enabled = !checking, onClick = {
+                            checking = true
+                            scope.launch {
+                                try {
+                                    val n = Updater.check(ctx, force = true)
+                                    toast(ctx, if (n != null) tr("نسخة جديدة {0} متوفرة", n.name) + " — " + tr("ستجد زر «تحديث» في الرئيسية.") else tr("لديك آخر نسخة ✅"))
+                                } catch (e: Exception) {
+                                    toast(ctx, errorText(e))
+                                }
+                                checking = false
+                            }
+                        }) { Text(tr("التحقق من التحديثات"), fontSize = 13.sp) }
+                    }
                 }
             },
             confirmButton = { TextButton(onClick = onClose) { Text(tr("إغلاق")) } },
