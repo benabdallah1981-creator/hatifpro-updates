@@ -22,7 +22,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.PointOfSale
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -52,14 +66,14 @@ private fun DashboardBody(d: Dashboard, cur: String, goTab: (Int) -> Unit) {
     ) {
         Text(tr("اليوم"), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = HP.Muted)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Stat(tr("المبيعات"), money(d.salesTotal, cur), tr("{0} فاتورة", d.salesCount), HP.Primary, Modifier.weight(1f))
-            Stat(tr("ربح المبيعات"), money(d.salesProfit, cur), tr("الصندوق اليوم {0}", money(d.cashToday, cur)), HP.Success, Modifier.weight(1f))
+            Stat(tr("المبيعات"), money(d.salesTotal, cur), tr("{0} فاتورة", d.salesCount), HP.Primary, Modifier.weight(1f), Icons.Filled.PointOfSale)
+            Stat(tr("ربح المبيعات"), money(d.salesProfit, cur), tr("الصندوق اليوم {0}", money(d.cashToday, cur)), HP.Success, Modifier.weight(1f), Icons.Filled.TrendingUp)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Stat(tr("ربح الصيانة"), money(d.repairsProfit, cur), tr("{0} جهاز مُسلَّم اليوم", d.deliveredCount), HP.Primary, Modifier.weight(1f))
+            Stat(tr("ربح الصيانة"), money(d.repairsProfit, cur), tr("{0} جهاز مُسلَّم اليوم", d.deliveredCount), HP.Primary, Modifier.weight(1f), Icons.Filled.Build)
             // Same "net profit" as the desktop statistics: sales + repairs + used phones − expenses.
             val net = d.salesProfit + d.repairsProfit + d.usedProfit - d.expenses
-            Stat(tr("المصاريف"), money(d.expenses, cur), tr("الربح الصافي {0}", money(net, cur)), HP.Danger, Modifier.weight(1f))
+            Stat(tr("المصاريف"), money(d.expenses, cur), tr("الربح الصافي {0}", money(net, cur)), HP.Danger, Modifier.weight(1f), Icons.Filled.ReceiptLong)
         }
 
         Card {
@@ -71,18 +85,25 @@ private fun DashboardBody(d: Dashboard, cur: String, goTab: (Int) -> Unit) {
         }
 
         Text(tr("يحتاج انتباهك"), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = HP.Muted)
-        Alert(tr("أجهزة جاهزة للتسليم"), d.readyRepairs.toString(), HP.Success, HP.Success50) { goTab(2) }
-        Alert(tr("صيانات مفتوحة"), d.openRepairs.toString(), HP.Primary, HP.Primary50) { goTab(2) }
-        Alert(tr("منتجات تحت الحد الأدنى"), d.lowStock.toString(), HP.Warning, HP.Warning50) { goTab(3) }
-        Alert(tr("ديون الزبائن"), money(d.customersDebt, cur), HP.Danger, HP.Danger50) { goTab(4) }
+        Alert(tr("أجهزة جاهزة للتسليم"), d.readyRepairs.toString(), HP.Success, HP.Success50, Icons.Filled.CheckCircle) { goTab(2) }
+        Alert(tr("صيانات مفتوحة"), d.openRepairs.toString(), HP.Primary, HP.Primary50, Icons.Filled.Build) { goTab(2) }
+        Alert(tr("منتجات تحت الحد الأدنى"), d.lowStock.toString(), HP.Warning, HP.Warning50, Icons.Filled.Inventory2) { goTab(3) }
+        Alert(tr("ديون الزبائن"), money(d.customersDebt, cur), HP.Danger, HP.Danger50, Icons.Filled.AccountBalanceWallet) { goTab(4) }
     }
 }
 
 @Composable
-private fun Stat(title: String, value: String, sub: String, accent: Color, modifier: Modifier) {
+private fun Stat(title: String, value: String, sub: String, accent: Color, modifier: Modifier, icon: ImageVector) {
     Card(modifier) {
         Column {
-            Text(title, color = HP.Muted, fontSize = 13.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(30.dp).background(accent.copy(alpha = 0.14f), RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+                    Icon(icon, null, tint = accent, modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(title, color = HP.Muted, fontSize = 13.sp, maxLines = 1)
+            }
+            Spacer(Modifier.height(6.dp))
             Text(value, color = accent, fontWeight = FontWeight.Bold, fontSize = 19.sp, maxLines = 1)
             Text(sub, color = HP.Muted, fontSize = 11.sp, maxLines = 1)
         }
@@ -90,15 +111,17 @@ private fun Stat(title: String, value: String, sub: String, accent: Color, modif
 }
 
 @Composable
-private fun Alert(title: String, value: String, fg: Color, bg: Color, onClick: () -> Unit) {
+private fun Alert(title: String, value: String, fg: Color, bg: Color, icon: ImageVector, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth()
             .background(bg, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, color = HP.Text, fontWeight = FontWeight.SemiBold)
+        Icon(icon, null, tint = fg, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(title, color = HP.Text, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
         Text(value, color = fg, fontWeight = FontWeight.Bold)
     }
 }

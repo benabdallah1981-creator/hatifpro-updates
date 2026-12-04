@@ -2,6 +2,8 @@ package com.hatifpro.companion.ui
 
 import android.content.Context
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 
@@ -108,7 +110,7 @@ private fun AuthFrame(title: String, subtitle: String, content: @Composable () -
         ) {
             Spacer(Modifier.height(32.dp))
             Image(
-                painterResource(R.mipmap.ic_launcher), null,
+                painterResource(R.drawable.app_logo), null,
                 Modifier.size(84.dp).clip(RoundedCornerShape(20.dp)),
             )
             Text("Hatif Pro", fontSize = 26.sp, fontWeight = FontWeight.Bold)
@@ -231,8 +233,8 @@ private fun MainScreen(repo: Repo, lock: AppLock, onAuthLost: () -> Unit, onSign
             TopAppBar(
                 title = {
                     Column {
-                        Text(s.name, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        Text(TABS[tab].title, fontSize = 12.sp, color = Color(0xFFCBD5E1))
+                        Text(s.name, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Color.White, maxLines = 1)
+                        Text(TABS[tab].title, fontSize = 12.sp, color = Color(0xFF93C5FD), fontWeight = FontWeight.SemiBold)
                     }
                 },
                 actions = {
@@ -258,8 +260,9 @@ private fun MainScreen(repo: Repo, lock: AppLock, onAuthLost: () -> Unit, onSign
         },
         containerColor = HP.Bg,
     ) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize()) {
-            when (tab) {
+        // Soft cross-fade between tabs.
+        Crossfade(targetState = tab, animationSpec = tween(220), modifier = Modifier.padding(pad).fillMaxSize(), label = "tab") { shown ->
+            when (shown) {
                 0 -> DashboardScreen(repo, s, onAuthLost) { tab = it }
                 1 -> PosScreen(repo, s, pos, onAuthLost)
                 2 -> RepairsScreen(repo, s, onAuthLost)

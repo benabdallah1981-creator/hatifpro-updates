@@ -20,6 +20,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Call
@@ -91,13 +100,15 @@ fun RepairsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
             leadingIcon = { Icon(Icons.Filled.Search, null) },
             modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp),
         )
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            listOf("open" to tr("غير المسلّمة"), "ready" to tr("جاهزة"), "all" to tr("الكل")).forEach { (k, t) ->
-                FilterChip(selected = filter == k, onClick = { filter = k }, label = { Text(t) })
-            }
+        Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Segmented(
+                listOf(
+                    Triple("open", tr("غير المسلّمة"), HP.Primary to HP.Primary50),
+                    Triple("ready", tr("جاهزة"), HP.Success to HP.Success50),
+                    Triple("all", tr("الكل"), HP.Muted to HP.Bg),
+                ),
+                selected = filter, onSelect = { filter = it },
+            )
         }
         LoadView(l) { data ->
             val needle = q.trim().lowercase()
@@ -112,7 +123,10 @@ fun RepairsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
                     contentPadding = PaddingValues(12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    if (shown.isEmpty()) item { EmptyState(tr("لا توجد صيانات")) }
+                    if (shown.isEmpty()) item {
+                        if (needle.isEmpty()) EmptyState(tr("لا توجد صيانات"), Icons.Filled.Build)
+                        else EmptyState(tr("لا توجد نتائج"), Icons.Filled.SearchOff)
+                    }
                     items(shown, key = { it.id }) { r ->
                         RepairRow(r, r.customerId?.let { data.customers[it] }, shop.currency) { openId = r.id }
                     }
@@ -125,15 +139,21 @@ fun RepairsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
 @Composable
 private fun RepairRow(r: Repair, c: Customer?, cur: String, onClick: () -> Unit) {
     val (bg, fg) = statusColors(r.status)
-    Card(Modifier.clickable(onClick = onClick)) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val shape = RoundedCornerShape(12.dp)
+    // Coloured strip on the side = status, readable from a distance.
+    Row(
+        Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(shape)
+            .background(HP.Surface).border(1.dp, HP.Border, shape).clickable(onClick = onClick),
+    ) {
+        Box(Modifier.width(6.dp).fillMaxHeight().background(fg))
+        Column(Modifier.weight(1f).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("#${r.number}  ${bidi(r.device)}", fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
                 Pill(STATUS_LABEL[r.status] ?: r.status, bg, fg)
             }
             Text(bidi(r.issue), color = HP.Muted, fontSize = 13.sp, maxLines = 2)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(c?.name ?: "—", fontSize = 13.sp)
+                Text(c?.name?.let { bidi(it) } ?: "—", fontSize = 13.sp)
                 val cost = if (r.status == "delivered") r.finalCost else r.estimatedCost
                 if (cost > 0) Text(money(cost, cur), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
@@ -303,34 +323,26 @@ private fun DeliverDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("تسليم الجهاز")) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                AmountField(
                     final, { final = it; paid = numInput(((it.replace(',', '.').toDoubleOrNull() ?: 0.0) - deposits).coerceAtLeast(0.0)) },
-                    label = { Text(tr("التكلفة النهائية")) }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    tr("التكلفة النهائية"), cur,
                 )
                 KV(tr("العربون المدفوع"), money(deposits, cur))
                 KV(tr("المبلغ المستحق"), money(due, cur))
-                OutlinedTextField(
-                    paid, { paid = it }, label = { Text(tr("المدفوع الآن")) }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("cash" to tr("نقدًا"), "ccp" to tr("CCP / بريدي موب"), "card" to tr("بطاقة"), "transfer" to tr("تحويل بنكي")).forEach { (k, t) ->
-                        FilterChip(selected = method == k, onClick = { method = k }, label = { Text(t) })
-                    }
-                }
+                AmountField(paid, { paid = it }, tr("المدفوع الآن"), cur, color = HP.Success)
+                MethodPicker(method) { method = it }
                 Text(tr("الباقي غير المدفوع يُسجَّل دَينًا على الزبون."), fontSize = 12.sp, color = HP.Muted)
             }
         },
         confirmButton = {
-            TextButton(onClick = {
+            ActionButton(tr("تأكيد التسليم"), HP.Success) {
                 onConfirm(
                     final.replace(',', '.').toDoubleOrNull() ?: 0.0,
                     paid.replace(',', '.').toDoubleOrNull() ?: 0.0,
                     method,
                 )
-            }) { Text(tr("تأكيد التسليم")) }
+            }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(tr("إلغاء")) } },
     )

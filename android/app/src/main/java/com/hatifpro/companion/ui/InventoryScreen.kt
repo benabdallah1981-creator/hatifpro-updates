@@ -12,6 +12,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -78,12 +82,15 @@ fun InventoryScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
             },
             modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp),
         )
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FilterChip(selected = !lowOnly, onClick = { lowOnly = false }, label = { Text(tr("كل المنتجات")) })
-            FilterChip(selected = lowOnly, onClick = { lowOnly = true }, label = { Text(tr("تحت الحد الأدنى")) })
+        Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Segmented(
+                listOf(
+                    Triple("all", tr("كل المنتجات"), HP.Primary to HP.Primary50),
+                    Triple("low", tr("تحت الحد الأدنى"), HP.Warning to HP.Warning50),
+                ),
+                selected = if (lowOnly) "low" else "all",
+                onSelect = { lowOnly = it == "low" },
+            )
         }
         LoadView(l) { all ->
             val needle = q.trim().lowercase()
@@ -104,7 +111,7 @@ fun InventoryScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
                             color = HP.Muted, fontSize = 12.sp,
                         )
                     }
-                    if (shown.isEmpty()) item { EmptyState(tr("لا توجد نتائج")) }
+                    if (shown.isEmpty()) item { EmptyState(tr("لا توجد نتائج"), Icons.Filled.SearchOff) }
                     items(shown, key = { it.id }) { p -> ProductRow(p, shop.currency) { selected = p } }
                 }
             }
@@ -140,6 +147,8 @@ fun InventoryScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
 private fun ProductRow(p: Product, cur: String, onClick: () -> Unit) {
     Card(Modifier.clickable(onClick = onClick)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            ProductBadge(p)
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(bidi(p.name), fontWeight = FontWeight.SemiBold, maxLines = 2)
                 Text(

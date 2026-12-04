@@ -176,7 +176,7 @@ private fun Cover(onBack: (() -> Unit)? = null, content: @Composable () -> Unit)
 
 @Composable
 private fun Logo(shopName: String) {
-    Image(painterResource(R.mipmap.ic_launcher), null, Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)))
+    Image(painterResource(R.drawable.app_logo), null, Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)))
     Text(shopName, fontSize = 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
 }
 

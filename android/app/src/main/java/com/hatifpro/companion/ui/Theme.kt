@@ -51,6 +51,7 @@ fun HatifTheme(content: @Composable () -> Unit) {
         surface = HP.Surface,
         onSurface = HP.Text,
         surfaceVariant = HP.Border,
+        surfaceTint = Color.Transparent,
         onSurfaceVariant = HP.Muted,
         surfaceContainerLowest = HP.Bg,
         surfaceContainerLow = HP.Surface,
@@ -68,10 +69,20 @@ fun HatifTheme(content: @Composable () -> Unit) {
         secondaryContainer = HP.Primary50,
         onSecondaryContainer = HP.Primary,
         background = HP.Bg,
+        onBackground = HP.Text,
         surface = HP.Surface,
         onSurface = HP.Text,
         onSurfaceVariant = HP.Muted,
+        // Dialogs, menus and pickers: plain white like the desktop, not Material's lilac tint.
+        surfaceVariant = HP.Bg,
+        surfaceTint = Color.Transparent,
+        surfaceContainerLowest = Color.White,
+        surfaceContainerLow = Color.White,
+        surfaceContainer = Color.White,
+        surfaceContainerHigh = Color.White,
+        surfaceContainerHighest = HP.Bg,
         outline = HP.Border,
+        outlineVariant = HP.Border,
         error = HP.Danger,
     )
     MaterialTheme(colorScheme = scheme, content = content)

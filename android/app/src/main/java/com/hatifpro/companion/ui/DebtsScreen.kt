@@ -21,7 +21,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Payments
@@ -89,9 +92,14 @@ fun DebtsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = kind == "customer", onClick = { kind = "customer" }, label = { Text(tr("ديون الزبائن (لنا)")) })
-            FilterChip(selected = kind == "supplier", onClick = { kind = "supplier" }, label = { Text(tr("ديون الموردين (علينا)")) })
+        Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Segmented(
+                listOf(
+                    Triple("customer", tr("ديون الزبائن (لنا)"), HP.Primary to HP.Primary50),
+                    Triple("supplier", tr("ديون الموردين (علينا)"), HP.Primary to HP.Primary50),
+                ),
+                selected = kind, onSelect = { kind = it },
+            )
         }
         OutlinedTextField(
             q, { q = it }, singleLine = true, textStyle = freeText,
@@ -137,7 +145,10 @@ fun DebtsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
                             }
                         }
                     }
-                    if (list.isEmpty()) item { EmptyState(if (needle.isEmpty()) tr("لا توجد ديون 👌") else tr("لا توجد نتائج")) }
+                    if (list.isEmpty()) item {
+                        if (needle.isEmpty()) EmptyState(tr("لا توجد ديون 👌"), Icons.Filled.TaskAlt)
+                        else EmptyState(tr("لا توجد نتائج"), Icons.Filled.SearchOff)
+                    }
                     items(list, key = { it.id }) { b ->
                         val isCustomer = kind == "customer"
                         DebtRow(
@@ -202,11 +213,15 @@ private fun DebtRow(
 ) {
     Card {
         Column {
+            // Big debts in red, smaller ones in orange (10 000 and more counts as big).
+            val (fg, bg) = if (b.balance >= 10_000) HP.Danger to HP.Danger50 else HP.Warning to HP.Warning50
             Row(verticalAlignment = Alignment.CenterVertically) {
+                Avatar(b.name, fg, bg)
+                Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(bidi(b.name), fontWeight = FontWeight.SemiBold)
                     if (b.phone.isNotBlank()) Text("⁦${b.phone}⁩", color = HP.Muted, fontSize = 12.sp)
-                    Text(money(b.balance, cur), color = HP.Danger, fontWeight = FontWeight.Bold)
+                    Text(money(b.balance, cur), color = fg, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 }
                 if (b.phone.isNotBlank()) {
                     IconButton(onClick = onCall) { Icon(Icons.Filled.Call, tr("اتصال"), tint = HP.Primary) }
@@ -276,38 +291,25 @@ internal fun PaymentDialog(
                 Text(bidi(who.name), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 KV(tr("الرصيد الحالي"), money(who.balance, cur))
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = !negative, onClick = { negative = false },
-                        label = { Text(tr("دفعة (تُنقص الدين)")) },
-                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = HP.Success50, selectedLabelColor = HP.Success),
-                    )
-                    FilterChip(
-                        selected = negative, onClick = { negative = true },
-                        label = { Text(tr("بالسالب (تُضاف للدين)")) },
-                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = HP.Danger50, selectedLabelColor = HP.Danger),
-                    )
-                }
+                Segmented(
+                    listOf(
+                        Triple("pos", tr("دفعة +"), HP.Success to HP.Success50),
+                        Triple("neg", tr("دفعة −"), HP.Danger to HP.Danger50),
+                    ),
+                    selected = if (negative) "neg" else "pos",
+                    onSelect = { negative = it == "neg" },
+                )
                 Text(
                     if (negative) tr("سالب: يُضاف المبلغ إلى دينه (دين سابق، أو مبلغ أرجعته له).")
                     else tr("موجب: الزبون دفع لك مبلغًا فينقص دينه."),
                     color = HP.Muted, fontSize = 12.sp,
                 )
 
-                OutlinedTextField(
-                    amountText, { amountText = it.replace("-", "") },
-                    label = { Text(tr("المبلغ")) }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                AmountField(amountText, { amountText = it.replace("-", "") }, tr("المبلغ"), cur, color = accent)
                 if (!negative && who.balance > 0.009) TextButton(onClick = { amountText = numInput(who.balance) }) {
                     Text(tr("كامل الدين: {0}", money(who.balance, cur)))
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("cash" to tr("نقدًا"), "ccp" to tr("CCP / بريدي موب"), "card" to tr("بطاقة"), "transfer" to tr("تحويل بنكي")).forEach { (k, t) ->
-                        FilterChip(selected = method == k, onClick = { method = k }, label = { Text(t) })
-                    }
-                }
+                MethodPicker(method) { method = it }
                 OutlinedTextField(
                     note, { note = it }, textStyle = freeText, label = { Text(tr("ملاحظة (اختياري)")) }, maxLines = 3,
                     modifier = Modifier.fillMaxWidth(),
@@ -327,15 +329,9 @@ internal fun PaymentDialog(
             }
         },
         confirmButton = {
-            TextButton(
-                enabled = !busy,
-                onClick = {
-                    if (amount <= 0) { err = tr("أدخل المبلغ"); return@TextButton }
-                    if (negative) confirmNeg = true else save()
-                },
-            ) {
-                if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                else Text(tr("حفظ"), color = accent, fontWeight = FontWeight.Bold)
+            ActionButton(tr("حفظ"), accent, busy = busy) {
+                if (amount <= 0) { err = tr("أدخل المبلغ"); return@ActionButton }
+                if (negative) confirmNeg = true else save()
             }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(tr("إلغاء")) } },
@@ -351,7 +347,7 @@ internal fun PaymentDialog(
             )
         },
         confirmButton = {
-            TextButton(onClick = { confirmNeg = false; save() }) { Text(tr("تأكيد"), color = HP.Danger, fontWeight = FontWeight.Bold) }
+            ActionButton(tr("تأكيد"), HP.Danger) { confirmNeg = false; save() }
         },
         dismissButton = { TextButton(onClick = { confirmNeg = false }) { Text(tr("إلغاء")) } },
     )

@@ -365,4 +365,6 @@ private val TR: Map<String, Array<String>> = mapOf(
     "سعر «{0}» تغيّر من {1} إلى {2}" to arrayOf("Prix de « {0} » : {1} → {2}", "Price of “{0}” changed from {1} to {2}"),
     "«{0}»: المتوفر الآن {1} فقط" to arrayOf("« {0} » : seulement {1} en stock", "“{0}”: only {1} in stock now"),
     "تغيّرت حالة هذا الجهاز من جهاز آخر إلى «{0}». لم يُحفظ تغييرك." to arrayOf("Le statut de cet appareil a été changé ailleurs en « {0} ». Votre modification n'a pas été enregistrée.", "This device's status was changed elsewhere to “{0}”. Your change was not saved."),
+    "دفعة +" to arrayOf("Versement +", "Payment +"),
+    "دفعة −" to arrayOf("Versement −", "Payment −"),
 )

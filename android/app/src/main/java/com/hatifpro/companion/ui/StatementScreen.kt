@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Call
@@ -197,7 +198,7 @@ fun StatementScreen(repo: Repo, shop: Shop, who: Balance, onAuthLost: () -> Unit
                                 Text(money(opening, cur), fontWeight = FontWeight.Bold)
                             }
                         } }
-                        if (rows.isEmpty() && note == null) item { EmptyState(tr("لا توجد عمليات في هذه الفترة")) }
+                        if (rows.isEmpty() && note == null) item { EmptyState(tr("لا توجد عمليات في هذه الفترة"), Icons.Filled.EventBusy) }
                         items(rows.asReversed()) { r ->
                             StmtCard(r, cur, ::dateOf) { r.saleId?.let { saleOpen = it } }
                         }
