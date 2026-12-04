@@ -60,6 +60,11 @@ jobs:
           mkdir -p out
           cp app/build/outputs/apk/release/app-release.apk "out/HatifPro-Companion-${HP_VERSION_NAME}.apk"
 
+      - name: Show signing certificate
+        run: |
+          if [ -n "$KS_B64" ]; then echo "Signed with the release key (HP_KEYSTORE_BASE64)."; else echo "::warning::No release key secret: APK signed with a temporary debug key."; fi
+          keytool -printcert -jarfile out/*.apk | grep -E "SHA-256|Owner" || true
+
       - uses: actions/upload-artifact@v4
         with:
           name: HatifPro-Companion-${{ env.HP_VERSION_NAME }}
