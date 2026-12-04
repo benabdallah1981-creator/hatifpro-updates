@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.SpaceDashboard
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
 import androidx.compose.ui.draw.clip
 import com.hatifpro.companion.R
+import com.hatifpro.companion.data.AppLock
 import com.hatifpro.companion.data.Repo
 import com.hatifpro.companion.data.Shop
 import kotlinx.coroutines.launch
@@ -65,7 +67,7 @@ import kotlinx.coroutines.launch
 private enum class Stage { Setup, Login, Main }
 
 @Composable
-fun HatifApp(repo: Repo) {
+fun HatifApp(repo: Repo, lock: AppLock) {
     var stage by remember {
         mutableStateOf(
             when {
@@ -78,7 +80,13 @@ fun HatifApp(repo: Repo) {
     when (stage) {
         Stage.Setup -> SetupScreen(repo) { stage = Stage.Login }
         Stage.Login -> LoginScreen(repo, onBack = { repo.sb.forgetProject(); stage = Stage.Setup }) { stage = Stage.Main }
-        Stage.Main -> MainScreen(repo) { repo.sb.signOut(); stage = Stage.Login }
+        Stage.Main -> Box(Modifier.fillMaxSize()) { MainScreen(
+            repo, lock,
+            // Session expired: log in again, keep this phone's PIN.
+            onAuthLost = { repo.sb.signOut(); stage = Stage.Login },
+            // Explicit sign-out or "forgot PIN": also forget the PIN on this phone.
+            onSignOut = { lock.clear(); repo.sb.signOut(); stage = Stage.Login },
+        ) }
     }
 }
 
@@ -197,11 +205,12 @@ private val TABS = listOf(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MainScreen(repo: Repo, onSignOut: () -> Unit) {
+private fun MainScreen(repo: Repo, lock: AppLock, onAuthLost: () -> Unit, onSignOut: () -> Unit) {
+    var security by remember { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(0) }
     var askLogout by remember { mutableStateOf(false) }
     val pos = remember { PosState() }
-    val shop = rememberLoad(onAuthLost = onSignOut) { repo.shop() }
+    val shop = rememberLoad(onAuthLost = onAuthLost) { repo.shop() }
     val s: Shop = (shop.state as? Load.Ok)?.value ?: Shop("", "Hatif Pro", "", "دج")
 
     Scaffold(
@@ -214,6 +223,9 @@ private fun MainScreen(repo: Repo, onSignOut: () -> Unit) {
                     }
                 },
                 actions = {
+                    IconButton(onClick = { security = true }) {
+                        Icon(Icons.Filled.Settings, "الأمان", tint = Color.White)
+                    }
                     IconButton(onClick = { askLogout = true }) {
                         Icon(Icons.AutoMirrored.Filled.Logout, "خروج", tint = Color.White)
                     }
@@ -235,11 +247,11 @@ private fun MainScreen(repo: Repo, onSignOut: () -> Unit) {
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (tab) {
-                0 -> DashboardScreen(repo, s, onSignOut) { tab = it }
-                1 -> PosScreen(repo, s, pos, onSignOut)
-                2 -> RepairsScreen(repo, s, onSignOut)
-                3 -> InventoryScreen(repo, s, onSignOut)
-                4 -> DebtsScreen(repo, s, onSignOut)
+                0 -> DashboardScreen(repo, s, onAuthLost) { tab = it }
+                1 -> PosScreen(repo, s, pos, onAuthLost)
+                2 -> RepairsScreen(repo, s, onAuthLost)
+                3 -> InventoryScreen(repo, s, onAuthLost)
+                4 -> DebtsScreen(repo, s, onAuthLost)
             }
         }
     }
@@ -251,4 +263,12 @@ private fun MainScreen(repo: Repo, onSignOut: () -> Unit) {
         confirmButton = { TextButton(onClick = { askLogout = false; onSignOut() }) { Text("خروج", color = HP.Danger) } },
         dismissButton = { TextButton(onClick = { askLogout = false }) { Text("إلغاء") } },
     )
+
+    if (security) SecuritySettings(lock, s.name) { security = false }
+
+    // Lock layers sit on top of everything, so a sale in progress or an open scanner result is kept.
+    when {
+        !lock.hasPin -> PinSetup(lock, s.name, mandatory = true, onDone = {})
+        lock.locked -> LockOverlay(lock, s.name, onForgot = onSignOut)
+    }
 }
