@@ -1,0 +1,83 @@
+name: Android companion APK
+
+# Builds the Hatif Pro Android companion app.
+# - Every push touching android/ builds an APK and attaches it as a workflow artifact.
+# - Run manually ("Run workflow") with a version to publish a GitHub release
+#   tagged android-vX.Y.Z. That release is NEVER marked "latest", so the desktop
+#   updater (which reads releases/latest/download/latest.json) is unaffected.
+on:
+  push:
+    branches: ['**']
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to publish (e.g. 1.0.0). Leave empty to only build.'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      KS_B64: ${{ secrets.HP_KEYSTORE_BASE64 }}
+      HP_KEYSTORE_PASSWORD: ${{ secrets.HP_KEYSTORE_PASSWORD }}
+      HP_KEY_ALIAS: ${{ secrets.HP_KEY_ALIAS }}
+      HP_KEY_PASSWORD: ${{ secrets.HP_KEY_PASSWORD }}
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Signing key (optional)
+        if: env.KS_B64 != ''
+        run: |
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/hp.jks"
+          echo "HP_KEYSTORE=$RUNNER_TEMP/hp.jks" >> "$GITHUB_ENV"
+
+      - name: Version
+        run: |
+          V="${{ github.event.inputs.version }}"
+          [ -z "$V" ] && V="1.0.${GITHUB_RUN_NUMBER}"
+          echo "HP_VERSION_NAME=$V" >> "$GITHUB_ENV"
+          echo "HP_VERSION_CODE=${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+
+      - name: Build APK
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk "out/HatifPro-Companion-${HP_VERSION_NAME}.apk"
+
+      - name: Show signing certificate
+        run: |
+          if [ -n "$KS_B64" ]; then echo "Signed with the release key (HP_KEYSTORE_BASE64)."; else echo "::warning::No release key secret: APK signed with a temporary debug key."; fi
+          SIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          "$SIGNER" verify --print-certs out/*.apk | grep -E "SHA-256|DN" || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HatifPro-Companion-${{ env.HP_VERSION_NAME }}
+          path: android/out/*.apk
+
+      - name: Publish release (not latest)
+        if: github.event.inputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "android-v${HP_VERSION_NAME}" out/*.apk \
+            --title "Hatif Pro Android ${HP_VERSION_NAME}" \
+            --notes "تطبيق أندرويد المرافق لبرنامج Hatif Pro (الوضع السحابي)." \
+            --target "${GITHUB_SHA}" \
+            --latest=false

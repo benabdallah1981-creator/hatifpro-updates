@@ -1,0 +1,379 @@
+package com.hatifpro.companion.data
+
+import com.hatifpro.companion.ui.bidi
+import com.hatifpro.companion.ui.tr
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+// ---------- Models (columns as used by the Hatif Pro desktop app) ----------
+
+data class Shop(val id: String, val name: String, val phone: String, val currency: String)
+
+data class Customer(
+    val id: String, val name: String, val phone: String,
+    val creditLimit: Double = 0.0, val archived: Boolean = false,
+)
+
+/** One line of the phone cart; same shape the desktop POS sends to create_sale. */
+data class CartLine(val product: Product, val qty: Double, val unitPrice: Double)
+
+data class SaleResult(val id: String?, val number: Long?)
+
+/** One statement line, built exactly like the desktop's customer "كشف الحساب". */
+data class StmtRow(
+    val date: String, val k: Int, val label: String,
+    val debit: Double, val credit: Double, val saleId: String?, val running: Double,
+)
+
+data class SaleItem(val name: String, val qty: Double, val unitPrice: Double)
+
+/** Items and discount of one sale, for printing under its statement line. */
+data class SaleLines(val items: List<SaleItem>, val discount: Double)
+data class SaleDetail(
+    val number: Long, val date: String, val subtotal: Double, val discount: Double,
+    val total: Double, val paid: Double, val method: String, val items: List<SaleItem>,
+)
+
+val METHOD_LABEL get() = mapOf("cash" to tr("نقدًا"), "ccp" to tr("CCP / بريدي موب"), "card" to tr("بطاقة"), "transfer" to tr("تحويل بنكي"))
+
+data class Product(
+    val id: String, val name: String, val category: String, val brand: String, val model: String,
+    val barcode: String, val sku: String, val location: String,
+    val qty: Double, val minQty: Double, val cost: Double, val price: Double, val price2: Double,
+    val isService: Boolean,
+) {
+    val low: Boolean get() = !isService && qty <= minQty
+}
+
+data class Repair(
+    val id: String, val number: Long, val customerId: String?, val device: String, val imei: String,
+    val issue: String, val condition: String, val accessories: String, val passcode: String,
+    val technician: String, val notes: String, val status: String,
+    val estimatedCost: Double, val finalCost: Double, val warrantyDays: Int,
+    val createdAt: String, val readyAt: String?, val deliveredAt: String?,
+)
+
+data class RepairPart(val name: String, val qty: Double, val unitPrice: Double)
+
+data class Balance(val id: String, val name: String, val phone: String, val balance: Double)
+
+data class DaySales(val day: LocalDate, val total: Double)
+
+data class Dashboard(
+    val salesTotal: Double, val cashToday: Double, val salesCount: Int, val salesProfit: Double,
+    val repairsProfit: Double, val deliveredCount: Int, val usedProfit: Double, val expenses: Double,
+    val openRepairs: Int, val readyRepairs: Int, val lowStock: Int, val customersDebt: Double,
+    val week: List<DaySales>,
+)
+
+val REPAIR_STATUSES = listOf("received", "diagnosing", "waiting_parts", "in_repair", "ready", "delivered", "cancelled")
+
+private fun JSONObject.s(k: String): String = if (isNull(k)) "" else optString(k, "")
+private fun JSONObject.sn(k: String): String? = if (isNull(k)) null else optString(k).takeIf { it.isNotBlank() }
+private fun JSONObject.d(k: String): Double = if (isNull(k)) 0.0 else optString(k).toDoubleOrNull() ?: 0.0
+
+private fun JSONObject.toProduct() = Product(
+    id = s("id"), name = s("name"), category = s("category"), brand = s("brand"), model = s("model"),
+    barcode = s("barcode"), sku = s("sku"), location = s("location"),
+    qty = d("qty"), minQty = d("min_qty"), cost = d("cost_price"), price = d("sell_price"),
+    price2 = d("sell_price2"), isService = optBoolean("is_service", false),
+)
+
+private fun JSONObject.toRepair() = Repair(
+    id = s("id"), number = optLong("number", 0), customerId = sn("customer_id"), device = s("device"),
+    imei = s("imei"), issue = s("issue"), condition = s("condition"), accessories = s("accessories"),
+    passcode = s("passcode"), technician = s("technician"), notes = s("notes"), status = s("status"),
+    estimatedCost = d("estimated_cost"), finalCost = d("final_cost"), warrantyDays = optInt("warranty_days", 0),
+    createdAt = s("created_at"), readyAt = sn("ready_at"), deliveredAt = sn("delivered_at"),
+)
+
+/** Domain queries; mirrors what the desktop app reads/writes so both stay consistent. */
+class Repo(val sb: Supabase) {
+    private val zone: ZoneId = ZoneId.systemDefault()
+
+    private fun startOf(day: LocalDate): String =
+        DateTimeFormatter.ISO_INSTANT.format(day.atStartOfDay(zone).toInstant())
+
+    fun dayOf(iso: String): LocalDate? = try {
+        OffsetDateTime.parse(normalizeIso(iso)).atZoneSameInstant(zone).toLocalDate()
+    } catch (_: Exception) { null }
+
+    suspend fun shop(): Shop? = sb.single("shops", "select=*")?.let {
+        Shop(it.s("id"), it.s("name"), it.s("phone"), it.s("currency").ifBlank { "دج" })
+    }
+
+    /** "admin" or "seller" (desktop roles). */
+    suspend fun role(): String =
+        sb.single("profiles", "select=*&id=eq.${Supabase.enc(sb.userId)}")?.s("role")?.ifBlank { null } ?: "seller"
+
+    /** Current customer balances (positive = owes us), for the credit-limit check. */
+    suspend fun customerBalances(): Map<String, Double> =
+        sb.select("customer_balances", "select=*").associate { it.s("id") to it.d("balance") }
+
+    /**
+     * Same call as the desktop POS: rpc create_sale(p) — the server checks stock, decrements it,
+     * writes sale_items with cost, and records the customer payment.
+     */
+    suspend fun createSale(
+        customerId: String?, discount: Double, paid: Double, method: String, lines: List<CartLine>,
+    ): SaleResult {
+        val items = JSONArray()
+        lines.forEach {
+            items.put(JSONObject().put("product_id", it.product.id).put("qty", it.qty).put("unit_price", it.unitPrice))
+        }
+        val p = JSONObject()
+            .put("customer_id", customerId ?: JSONObject.NULL)
+            .put("discount", discount)
+            .put("paid", paid)
+            .put("method", method)
+            .put("note", JSONObject.NULL)
+            .put("items", items)
+        val res = sb.rpc("create_sale", JSONObject().put("p", p)).trim()
+        return try {
+            val o = if (res.startsWith("[")) JSONArray(res).getJSONObject(0) else JSONObject(res)
+            SaleResult(o.sn("id"), if (o.has("number") && !o.isNull("number")) o.optLong("number") else null)
+        } catch (_: Exception) {
+            SaleResult(res.trim('"').takeIf { it.length in 30..40 }, null)
+        }
+    }
+
+    /** Desktop behaviour: money paid above the sale total goes to the customer's old debt. */
+    suspend fun extraPayment(customerId: String, amount: Double, method: String, sale: SaleResult) {
+        val row = JSONObject()
+            .put("party_type", "customer").put("party_id", customerId)
+            .put("amount", amount).put("method", method).put("ref_type", "manual")
+            .put("note", "دفعة من الدين السابق" + (sale.number?.let { " — N° $it" } ?: ""))
+        sale.id?.let { row.put("ref_id", it) }
+        sb.insert("payments", row)
+    }
+
+    /**
+     * Customer payment exactly as the desktop "إضافة دفعة (Versement)" saves it.
+     * amount > 0: the customer paid (debt goes down); amount < 0: added to the debt.
+     */
+    suspend fun customerPayment(customerId: String, amount: Double, method: String, note: String?) {
+        val row = JSONObject()
+            .put("party_type", "customer").put("party_id", customerId)
+            .put("amount", amount).put("method", method).put("ref_type", "manual")
+            .put("note", note?.trim()?.ifBlank { null } ?: JSONObject.NULL)
+        sb.insert("payments", row)
+    }
+
+    /**
+     * Desktop formula: sales (debit total) + delivered repairs (debit final_cost, at delivered_at)
+     * + customer payments (positive = credit, negative = debit), sorted by date (debits first on ties),
+     * with a running balance.
+     */
+    suspend fun customerStatement(customerId: String): List<StmtRow> = coroutineScope {
+        val id = Supabase.enc(customerId)
+        val sales = async { sb.select("sales", "select=*&customer_id=eq.$id&order=created_at.asc") }
+        val repairs = async { sb.select("repairs", "select=*&customer_id=eq.$id&status=eq.delivered") }
+        val pays = async { sb.select("payments", "select=*&party_id=eq.$id&party_type=eq.customer&order=created_at.asc") }
+        data class Raw(val date: String, val k: Int, val label: String, val debit: Double, val credit: Double, val saleId: String?)
+        val raw = ArrayList<Raw>()
+        sales.await().forEach {
+            raw.add(Raw(it.s("created_at"), 0, tr("فاتورة بيع N° {0}", it.optLong("number")), it.d("total"), 0.0, it.s("id")))
+        }
+        repairs.await().forEach {
+            val date = it.sn("delivered_at") ?: it.s("created_at")
+            raw.add(Raw(date, 0, tr("صيانة N° {0} — {1}", it.optLong("number"), it.s("device")), it.d("final_cost"), 0.0, null))
+        }
+        pays.await().forEach {
+            val a = it.d("amount")
+            val m = METHOD_LABEL[it.s("method")] ?: it.s("method")
+            val note = it.s("note").let { n -> if (n.isNotBlank()) " — ${bidi(n)}" else "" }
+            val label = (if (a < 0) tr("دفعة بالسالب (إضافة للدين)") else tr("دفعة مستلمة")) + " ($m)$note"
+            raw.add(Raw(it.s("created_at"), 1, label, if (a < 0) -a else 0.0, if (a > 0) a else 0.0, null))
+        }
+        val sorted = raw.sortedWith(compareBy<Raw>({ epoch(it.date) }, { it.k }))
+        var run = 0.0
+        sorted.map { r ->
+            run += r.debit - r.credit
+            StmtRow(r.date, r.k, r.label, r.debit, r.credit, r.saleId, run)
+        }
+    }
+
+    fun epoch(iso: String): Long = try {
+        OffsetDateTime.parse(normalizeIso(iso)).toInstant().toEpochMilli()
+    } catch (_: Exception) { 0L }
+
+    /** Items (and discount) of many sales at once, chunked to keep URLs short. */
+    suspend fun saleLinesFor(saleIds: List<String>): Map<String, SaleLines> {
+        if (saleIds.isEmpty()) return emptyMap()
+        val items = HashMap<String, MutableList<SaleItem>>()
+        val discounts = HashMap<String, Double>()
+        saleIds.distinct().chunked(80).forEach { chunk ->
+            val inList = chunk.joinToString(",")
+            sb.select("sale_items", "select=*&sale_id=in.($inList)").forEach {
+                items.getOrPut(it.s("sale_id")) { ArrayList() }.add(SaleItem(it.s("name"), it.d("qty"), it.d("unit_price")))
+            }
+            sb.select("sales", "select=*&id=in.($inList)").forEach { discounts[it.s("id")] = it.d("discount") }
+        }
+        return saleIds.associateWith { SaleLines(items[it].orEmpty(), discounts[it] ?: 0.0) }
+    }
+
+    suspend fun saleDetail(saleId: String): SaleDetail? = coroutineScope {
+        val id = Supabase.enc(saleId)
+        val sale = async { sb.single("sales", "select=*&id=eq.$id") }
+        val items = async { sb.select("sale_items", "select=*&sale_id=eq.$id") }
+        sale.await()?.let { s ->
+            SaleDetail(
+                s.optLong("number"), s.s("created_at"), s.d("subtotal"), s.d("discount"), s.d("total"), s.d("paid"),
+                METHOD_LABEL[s.s("method")] ?: s.s("method"),
+                items.await().map { SaleItem(it.s("name"), it.d("qty"), it.d("unit_price")) },
+            )
+        }
+    }
+
+    suspend fun profileName(): String? =
+        sb.single("profiles", "select=*&id=eq.${Supabase.enc(sb.userId)}")?.s("full_name")
+
+    suspend fun customers(): Map<String, Customer> =
+        sb.select("customers", "select=*&order=name.asc").associate {
+            it.s("id") to Customer(
+                it.s("id"), it.s("name"), it.s("phone"),
+                creditLimit = it.d("credit_limit"), archived = it.optBoolean("archived", false),
+            )
+        }
+
+    suspend fun products(): List<Product> =
+        sb.select("products", "select=*&order=name.asc").filter { !it.optBoolean("archived", false) }.map { it.toProduct() }
+
+    /** Current state of the given products (archived ones included, so they can be reported). */
+    suspend fun productsByIds(ids: List<String>): Map<String, Pair<Product, Boolean>> =
+        ids.filter { it.isNotBlank() }.distinct().chunked(100).flatMap { chunk ->
+            sb.select("products", "select=*&id=in.(" + chunk.joinToString(",") + ")")
+        }.associate { it.s("id") to (it.toProduct() to it.optBoolean("archived", false)) }
+
+    suspend fun dashboard(): Dashboard = coroutineScope {
+        val today = LocalDate.now(zone)
+        val from = Supabase.enc(startOf(today))
+        val weekFrom = today.minusDays(6)
+        val sales = async { sb.select("sales", "select=*&created_at=gte.${Supabase.enc(startOf(weekFrom))}") }
+        val delivered = async { sb.select("repairs", "select=*&status=eq.delivered&delivered_at=gte.$from") }
+        val expenses = async { sb.select("expenses", "select=*&created_at=gte.$from") }
+        val open = async { sb.select("repairs", "select=*&status=not.in.(delivered,cancelled)") }
+        val prods = async { sb.select("products", "select=*") }
+        val debts = async { sb.select("customer_balances", "select=*&balance=gt.0") }
+        val pays = async { sb.select("payments", "select=*&party_type=eq.customer&created_at=gte.$from") }
+        // Optional tables (the desktop also ignores them when missing).
+        val used = async {
+            runCatching { sb.select("used_phones", "select=*&status=eq.sold&sold_at=gte.$from") }.getOrDefault(emptyList())
+        }
+
+        val allSales = sales.await()
+        val todaySales = allSales.filter { dayOf(it.s("created_at")) == today }
+        val ids = todaySales.map { it.s("id") }.filter { it.isNotBlank() }
+        val items = ids.chunked(100).flatMap { chunk ->
+            sb.select("sale_items", "select=*&sale_id=in.(" + chunk.joinToString(",") + ")")
+        }
+        val itemProfit = items.sumOf { it.d("qty") * (it.d("unit_price") - it.d("unit_cost")) }
+        val byDay = allSales.groupBy { dayOf(it.s("created_at")) }
+        val openList = open.await()
+        val deliveredList = delivered.await()
+        val repIds = deliveredList.map { it.s("id") }.filter { it.isNotBlank() }
+        val partsCost = runCatching {
+            repIds.chunked(100).flatMap { chunk ->
+                sb.select("repair_parts", "select=*&repair_id=in.(" + chunk.joinToString(",") + ")")
+            }.sumOf { it.d("qty") * it.d("unit_cost") }
+        }.getOrDefault(0.0)
+
+        Dashboard(
+            salesTotal = todaySales.sumOf { it.d("total") },
+            // Desktop "cash today": walk-in sales paid + every customer payment of the day (negative ones subtract).
+            cashToday = todaySales.filter { it.s("customer_id").isBlank() }.sumOf { it.d("paid") } +
+                pays.await().sumOf { it.d("amount") },
+            salesCount = todaySales.size,
+            salesProfit = itemProfit - todaySales.sumOf { it.d("discount") },
+            // Desktop: repair profit = final price minus the cost of the parts used.
+            repairsProfit = deliveredList.sumOf { it.d("final_cost") } - partsCost,
+            deliveredCount = deliveredList.size,
+            usedProfit = used.await().sumOf { it.d("sold_price") - it.d("buy_price") },
+            expenses = expenses.await().sumOf { it.d("amount") },
+            openRepairs = openList.size,
+            readyRepairs = openList.count { it.s("status") == "ready" },
+            lowStock = prods.await().count {
+                !it.optBoolean("is_service", false) && !it.optBoolean("archived", false) && it.d("qty") <= it.d("min_qty")
+            },
+            customersDebt = debts.await().sumOf { it.d("balance") },
+            week = (0..6).map { i ->
+                val d = weekFrom.plusDays(i.toLong())
+                DaySales(d, byDay[d].orEmpty().sumOf { it.d("total") })
+            },
+        )
+    }
+
+    /** filter: "open" | "ready" | "all" */
+    suspend fun repairs(filter: String): List<Repair> {
+        val q = when (filter) {
+            "open" -> "&status=not.in.(delivered,cancelled)"
+            "ready" -> "&status=eq.ready"
+            else -> ""
+        }
+        val max = if (filter == "all") 500 else Int.MAX_VALUE
+        return sb.select("repairs", "select=*&order=created_at.desc$q", max).map { it.toRepair() }
+    }
+
+    suspend fun repair(id: String): Repair? =
+        sb.single("repairs", "select=*&id=eq.${Supabase.enc(id)}")?.toRepair()
+
+    suspend fun repairParts(id: String): List<RepairPart> =
+        sb.select("repair_parts", "select=*&repair_id=eq.${Supabase.enc(id)}").map {
+            RepairPart(it.s("name"), it.d("qty"), it.d("unit_price"))
+        }
+
+    suspend fun repairDeposits(id: String): Double =
+        sb.select("payments", "select=*&ref_type=eq.repair&ref_id=eq.${Supabase.enc(id)}").sumOf { it.d("amount") }
+
+    /** Same patch the desktop sends: status (+ ready_at the first time it becomes ready). */
+    /**
+     * Changes the status only if it is still the one this phone showed. Returns null when saved,
+     * or the status found in the database when it was changed elsewhere in the meantime.
+     */
+    suspend fun setRepairStatus(r: Repair, status: String): String? {
+        val p = JSONObject().put("status", status)
+        if (status == "ready" && r.readyAt == null) p.put("ready_at", DateTimeFormatter.ISO_INSTANT.format(Instant.now()))
+        val n = sb.updateIf("repairs", r.id, "status=eq.${Supabase.enc(r.status)}", p)
+        if (n > 0) return null
+        return sb.single("repairs", "select=*&id=eq.${Supabase.enc(r.id)}")?.s("status") ?: ""
+    }
+
+    suspend fun deliverRepair(id: String, finalCost: Double, paid: Double, method: String) {
+        sb.rpc(
+            "deliver_repair",
+            JSONObject().put("p_repair", id).put("p_final", finalCost).put("p_paid", paid).put("p_method", method)
+        )
+    }
+
+    /** kind: "customer" | "supplier"; positive balance = they owe / we owe. */
+    suspend fun balances(kind: String): List<Balance> = coroutineScope {
+        val view = if (kind == "supplier") "supplier_balances" else "customer_balances"
+        val table = if (kind == "supplier") "suppliers" else "customers"
+        val bal = async { sb.select(view, "select=*&balance=gt.0") }
+        val people = async {
+            sb.select(table, "select=*").associateBy { it.s("id") }
+        }
+        val p = people.await()
+        bal.await().map {
+            val who = p[it.s("id")]
+            Balance(it.s("id"), who?.s("name") ?: "—", who?.s("phone") ?: "", it.d("balance"))
+        }.filter { it.balance > 0.009 }.sortedByDescending { it.balance }
+    }
+
+    companion object {
+        /** PostgREST returns e.g. 2026-12-03T10:00:00.123456+00:00 — make it Instant-parseable. */
+        fun normalizeIso(s: String): String {
+            var t = s.trim().replace(' ', 'T')
+            if (Regex("[+-]\\d\\d$").containsMatchIn(t)) t += ":00"
+            if (!t.endsWith("Z") && !Regex("[+-]\\d\\d:\\d\\d$").containsMatchIn(t)) t += "Z"
+            return t
+        }
+    }
+}
