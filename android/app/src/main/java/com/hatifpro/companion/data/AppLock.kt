@@ -23,12 +23,15 @@ class AppLock(context: Context) {
 
     private var backgroundAt = 0L
 
-    val hasPin: Boolean get() = p.getString("hash", null) != null
+    /** Compose state (not a plain prefs read) so the screen switches as soon as the PIN is saved. */
+    var hasPin by mutableStateOf(p.getString("hash", null) != null)
+        private set
     val pinLength: Int get() = p.getInt("len", 0)
 
+    private var bioState by mutableStateOf(p.getBoolean("bio", false))
     var biometric: Boolean
-        get() = p.getBoolean("bio", false)
-        set(v) { p.edit().putBoolean("bio", v).apply() }
+        get() = bioState
+        set(v) { bioState = v; p.edit().putBoolean("bio", v).apply() }
 
     /** Seconds in the background before locking again (0 = immediately). */
     var timeoutSec: Int
@@ -43,7 +46,8 @@ class AppLock(context: Context) {
             .putInt("len", pin.length)
             .putInt("fails", 0)
             .putLong("until", 0)
-            .apply()
+            .commit()
+        hasPin = true
         locked = false
     }
 
@@ -80,7 +84,9 @@ class AppLock(context: Context) {
 
     /** Forget everything (sign-out or "forgot PIN"). */
     fun clear() {
-        p.edit().clear().apply()
+        p.edit().clear().commit()
+        hasPin = false
+        bioState = false
         locked = true
     }
 

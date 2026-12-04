@@ -84,6 +84,11 @@ fun askBiometric(ctx: Context, title: String, onSuccess: () -> Unit) {
     val act = ctx.fragmentActivity() ?: return
     val prompt = BiometricPrompt(act, ContextCompat.getMainExecutor(act), object : BiometricPrompt.AuthenticationCallback() {
         override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = onSuccess()
+        override fun onAuthenticationError(code: Int, msg: CharSequence) {
+            // Closing the prompt or choosing "use PIN" is not an error worth showing.
+            if (code != BiometricPrompt.ERROR_NEGATIVE_BUTTON && code != BiometricPrompt.ERROR_USER_CANCELED &&
+                code != BiometricPrompt.ERROR_CANCELED) toast(act, "البصمة: $msg")
+        }
     })
     val info = BiometricPrompt.PromptInfo.Builder()
         .setTitle(title)
@@ -247,6 +252,23 @@ fun PinSetup(lock: AppLock, shopName: String, mandatory: Boolean, onDone: () -> 
     var msg by remember { mutableStateOf<String?>(null) }
     var askBio by remember { mutableStateOf(false) }
 
+    if (askBio) {
+        Cover {
+            Logo(shopName)
+            Icon(Icons.Filled.Fingerprint, null, tint = HP.Primary, modifier = Modifier.size(56.dp))
+            Text("الفتح ببصمة الإصبع", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("تم حفظ الرمز. هل تريد فتح التطبيق ببصمة الإصبع أيضًا؟ يبقى الرمز متاحًا دائمًا.",
+                color = HP.Muted, fontSize = 13.sp, textAlign = TextAlign.Center)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TextButton(onClick = { lock.biometric = false; askBio = false; onDone() }) { Text("لاحقًا") }
+                TextButton(onClick = {
+                    askBiometric(ctx, "تأكيد البصمة") { lock.biometric = true; askBio = false; toast(ctx, "تم تفعيل البصمة"); onDone() }
+                }) { Text("تفعيل", fontWeight = FontWeight.Bold) }
+            }
+        }
+        return
+    }
+
     Cover(onBack = if (mandatory) null else onCancel) {
         Logo(shopName)
         Text(if (first == null) "أنشئ رمز القفل" else "أعد كتابة الرمز للتأكيد", fontWeight = FontWeight.Bold, fontSize = 17.sp)
@@ -282,17 +304,6 @@ fun PinSetup(lock: AppLock, shopName: String, mandatory: Boolean, onDone: () -> 
         }
     }
 
-    if (askBio) AlertDialog(
-        onDismissRequest = {},
-        title = { Text("الفتح ببصمة الإصبع") },
-        text = { Text("هل تريد فتح التطبيق ببصمة الإصبع؟ يبقى الرمز متاحًا دائمًا.") },
-        confirmButton = {
-            TextButton(onClick = {
-                askBiometric(ctx, "تأكيد البصمة") { lock.biometric = true; askBio = false; onDone() }
-            }) { Text("تفعيل") }
-        },
-        dismissButton = { TextButton(onClick = { lock.biometric = false; askBio = false; onDone() }) { Text("لاحقًا") } },
-    )
 }
 
 // ---------- Settings ----------

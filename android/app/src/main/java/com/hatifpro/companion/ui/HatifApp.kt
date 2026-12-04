@@ -207,6 +207,8 @@ private val TABS = listOf(
 @Composable
 private fun MainScreen(repo: Repo, lock: AppLock, onAuthLost: () -> Unit, onSignOut: () -> Unit) {
     var security by remember { mutableStateOf(false) }
+    // Stays true until the first-time setup finishes (incl. the fingerprint question after the PIN is saved).
+    var firstSetup by remember { mutableStateOf(!lock.hasPin) }
     var tab by rememberSaveable { mutableStateOf(0) }
     var askLogout by remember { mutableStateOf(false) }
     val pos = remember { PosState() }
@@ -268,7 +270,7 @@ private fun MainScreen(repo: Repo, lock: AppLock, onAuthLost: () -> Unit, onSign
 
     // Lock layers sit on top of everything, so a sale in progress or an open scanner result is kept.
     when {
-        !lock.hasPin -> PinSetup(lock, s.name, mandatory = true, onDone = {})
+        firstSetup || !lock.hasPin -> PinSetup(lock, s.name, mandatory = true, onDone = { firstSetup = false })
         lock.locked -> LockOverlay(lock, s.name, onForgot = onSignOut)
     }
 }
