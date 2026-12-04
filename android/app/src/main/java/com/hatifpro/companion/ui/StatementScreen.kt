@@ -66,9 +66,9 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private val PERIODS = listOf(
-    "all" to "الكل", "zero" to "من آخر تصفير", "month" to "هذا الشهر", "3m" to "آخر 3 أشهر",
-    "year" to "هذه السنة", "custom" to "فترة مخصّصة",
+private val PERIODS get() = listOf(
+    "all" to tr("الكل"), "zero" to tr("من آخر تصفير"), "month" to tr("هذا الشهر"), "3m" to tr("آخر 3 أشهر"),
+    "year" to tr("هذه السنة"), "custom" to tr("فترة مخصّصة"),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -96,13 +96,13 @@ fun StatementScreen(repo: Repo, shop: Shop, who: Balance, onAuthLost: () -> Unit
 
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
-            IconButton(onClick = { onClose(changed) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "رجوع") }
+            IconButton(onClick = { onClose(changed) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("رجوع")) }
             Column(Modifier.weight(1f)) {
-                Text("كشف الحساب", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(tr("كشف الحساب"), fontWeight = FontWeight.Bold, fontSize = 17.sp)
                 Text(who.name, color = HP.Muted, fontSize = 13.sp)
             }
             if (who.phone.isNotBlank()) IconButton(onClick = { dial(ctx, who.phone) }) {
-                Icon(Icons.Filled.Call, "اتصال", tint = HP.Primary)
+                Icon(Icons.Filled.Call, tr("اتصال"), tint = HP.Primary)
             }
         }
         Row(
@@ -115,9 +115,9 @@ fun StatementScreen(repo: Repo, shop: Shop, who: Balance, onAuthLost: () -> Unit
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            DateBox("من", customFrom?.let { LocalDate.ofEpochDay(it).format(dateFmt) }, Modifier.weight(1f),
+            DateBox(tr("من"), customFrom?.let { LocalDate.ofEpochDay(it).format(dateFmt) }, Modifier.weight(1f),
                 onPick = { picking = "from" }, onClear = { customFrom = null })
-            DateBox("إلى", customTo?.let { LocalDate.ofEpochDay(it).format(dateFmt) }, Modifier.weight(1f),
+            DateBox(tr("إلى"), customTo?.let { LocalDate.ofEpochDay(it).format(dateFmt) }, Modifier.weight(1f),
                 onPick = { picking = "to" }, onClear = { customTo = null })
         }
 
@@ -143,16 +143,16 @@ fun StatementScreen(repo: Repo, shop: Shop, who: Balance, onAuthLost: () -> Unit
                 when {
                     i == -1 -> {
                         rows.addAll(all)
-                        note = "لم يُصفَّر هذا الحساب من قبل، يظهر الكشف كاملاً."
+                        note = tr("لم يُصفَّر هذا الحساب من قبل، يظهر الكشف كاملاً.")
                     }
                     i == all.lastIndex -> {
-                        note = "الحساب مسوّى حاليًا، لا توجد عمليات بعد آخر تصفير."
+                        note = tr("الحساب مسوّى حاليًا، لا توجد عمليات بعد آخر تصفير.")
                         periodLabel += " (${dateOf(all[i].date)})"
                     }
                     else -> {
                         opening = all[i].running
                         rows.addAll(all.subList(i + 1, all.size))
-                        note = "آخر تصفير: ${dateOf(all[i].date)}"
+                        note = tr("آخر تصفير: {0}", dateOf(all[i].date))
                         periodLabel += " (${dateOf(all[i].date)})"
                     }
                 }
@@ -169,11 +169,11 @@ fun StatementScreen(repo: Repo, shop: Shop, who: Balance, onAuthLost: () -> Unit
                 }
                 if (from != null) opening = open
                 if (period == "custom") periodLabel = when {
-                    from != null && to != null -> "من ${from.format(dateFmt)} إلى ${to.format(dateFmt)}"
-                    from != null -> "من ${from.format(dateFmt)}"
-                    to != null -> "حتى ${to.format(dateFmt)}"
-                    else -> "الكل"
-                } else if (from != null) periodLabel += " (من ${from.format(dateFmt)})"
+                    from != null && to != null -> tr("من {0} إلى {1}", from.format(dateFmt), to.format(dateFmt))
+                    from != null -> tr("من {0}", from.format(dateFmt))
+                    to != null -> tr("حتى {0}", to.format(dateFmt))
+                    else -> tr("الكل")
+                } else if (from != null) periodLabel += tr(" (من {0})", from.format(dateFmt))
             }
             // Balance at the end of the chosen period, shown only when the period stops before today.
             val endBalance: Double? = if (to != null) (rows.lastOrNull()?.running ?: opening ?: 0.0) else null
@@ -193,22 +193,22 @@ fun StatementScreen(repo: Repo, shop: Shop, who: Balance, onAuthLost: () -> Unit
                                 Modifier.fillMaxWidth().background(HP.Bg, RoundedCornerShape(10.dp)).padding(12.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Text("الرصيد السابق", fontWeight = FontWeight.SemiBold)
+                                Text(tr("الرصيد السابق"), fontWeight = FontWeight.SemiBold)
                                 Text(money(opening, cur), fontWeight = FontWeight.Bold)
                             }
                         } }
-                        if (rows.isEmpty() && note == null) item { EmptyState("لا توجد عمليات في هذه الفترة") }
+                        if (rows.isEmpty() && note == null) item { EmptyState(tr("لا توجد عمليات في هذه الفترة")) }
                         items(rows.asReversed()) { r ->
                             StmtCard(r, cur, ::dateOf) { r.saleId?.let { saleOpen = it } }
                         }
                         item {
                             Card {
                                 Column {
-                                    KV("مجموع المدين", money(rows.sumOf { it.debit }, cur))
-                                    KV("مجموع الدائن", money(rows.sumOf { it.credit }, cur))
+                                    KV(tr("مجموع المدين"), money(rows.sumOf { it.debit }, cur))
+                                    KV(tr("مجموع الدائن"), money(rows.sumOf { it.credit }, cur))
                                     HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                                    if (endBalance != null) KV("الرصيد في نهاية الفترة", money(endBalance, cur))
-                                    KV("الرصيد الحالي", money(balance, cur))
+                                    if (endBalance != null) KV(tr("الرصيد في نهاية الفترة"), money(endBalance, cur))
+                                    KV(tr("الرصيد الحالي"), money(balance, cur))
                                 }
                             }
                         }
@@ -222,7 +222,7 @@ fun StatementScreen(repo: Repo, shop: Shop, who: Balance, onAuthLost: () -> Unit
                     Button(
                         onClick = { pay = true }, modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = HP.Success),
-                    ) { Icon(Icons.Filled.Payments, null); Spacer(Modifier.width(8.dp)); Text("تسلّم دفعة") }
+                    ) { Icon(Icons.Filled.Payments, null); Spacer(Modifier.width(8.dp)); Text(tr("تسلّم دفعة")) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             enabled = !pdfBusy,
@@ -235,7 +235,7 @@ fun StatementScreen(repo: Repo, shop: Shop, who: Balance, onAuthLost: () -> Unit
                                         val f = withContext(Dispatchers.Default) { StatementPdf.build(ctx, shop, full, ::dateOf) }
                                         StatementPdf.shareFile(ctx, f, who.name)
                                     } catch (e: Exception) {
-                                        toast(ctx, "تعذّر إنشاء ملف PDF: ${e.message ?: ""}")
+                                        toast(ctx, tr("تعذّر إنشاء ملف PDF: {0}", e.message ?: ""))
                                     }
                                     pdfBusy = false
                                 }
@@ -249,7 +249,7 @@ fun StatementScreen(repo: Repo, shop: Shop, who: Balance, onAuthLost: () -> Unit
                             onClick = { openWhatsApp(ctx, who.phone, statementMessage(view, shop, ::dateOf)) },
                             enabled = waPhone(who.phone).isNotEmpty(),
                             modifier = Modifier.weight(1f),
-                        ) { Icon(Icons.AutoMirrored.Filled.Chat, null, tint = HP.Success); Spacer(Modifier.width(6.dp)); Text("واتساب") }
+                        ) { Icon(Icons.AutoMirrored.Filled.Chat, null, tint = HP.Success); Spacer(Modifier.width(6.dp)); Text(tr("واتساب")) }
                     }
                 }
             }
@@ -278,9 +278,9 @@ fun StatementScreen(repo: Repo, shop: Shop, who: Balance, onAuthLost: () -> Unit
                         if (f != null && t != null && f > t) { customFrom = t; customTo = f }
                     }
                     picking = null
-                }) { Text("اختيار") }
+                }) { Text(tr("اختيار")) }
             },
-            dismissButton = { TextButton(onClick = { picking = null }) { Text("إلغاء") } },
+            dismissButton = { TextButton(onClick = { picking = null }) { Text(tr("إلغاء")) } },
         ) { DatePicker(state = state) }
     }
 
@@ -296,10 +296,10 @@ private fun DateBox(label: String, value: String?, modifier: Modifier, onPick: (
     ) {
         Column(Modifier.weight(1f)) {
             Text(label, color = HP.Muted, fontSize = 12.sp)
-            Text(value?.let { "\u2066$it\u2069" } ?: "اختر التاريخ", fontWeight = FontWeight.SemiBold,
+            Text(value?.let { "\u2066$it\u2069" } ?: tr("اختر التاريخ"), fontWeight = FontWeight.SemiBold,
                 color = if (value == null) HP.Muted else HP.Text)
         }
-        if (value != null) IconButton(onClick = onClear) { Icon(Icons.Filled.Clear, "مسح", tint = HP.Muted) }
+        if (value != null) IconButton(onClick = onClear) { Icon(Icons.Filled.Clear, tr("مسح"), tint = HP.Muted) }
         else Icon(Icons.Filled.CalendarMonth, null, tint = HP.Primary)
     }
 }
@@ -307,16 +307,16 @@ private fun DateBox(label: String, value: String?, modifier: Modifier, onPick: (
 @Composable
 private fun BalanceHeader(balance: Double, cur: String) {
     val (bg, fg, label) = when {
-        balance > 0.009 -> Triple(HP.Danger50, HP.Danger, "عليه دين")
-        balance < -0.009 -> Triple(HP.Success50, HP.Success, "له رصيد")
-        else -> Triple(HP.Bg, HP.Muted, "الحساب مسوّى")
+        balance > 0.009 -> Triple(HP.Danger50, HP.Danger, tr("عليه دين"))
+        balance < -0.009 -> Triple(HP.Success50, HP.Success, tr("له رصيد"))
+        else -> Triple(HP.Bg, HP.Muted, tr("الحساب مسوّى"))
     }
     Row(
         Modifier.fillMaxWidth().background(bg, RoundedCornerShape(12.dp)).padding(16.dp),
         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
     ) {
         Column {
-            Text("الرصيد الحالي", color = HP.Muted, fontSize = 13.sp)
+            Text(tr("الرصيد الحالي"), color = HP.Muted, fontSize = 13.sp)
             Text(label, color = fg, fontWeight = FontWeight.SemiBold)
         }
         Text(money(kotlin.math.abs(balance), cur), color = fg, fontWeight = FontWeight.Bold, fontSize = 22.sp)
@@ -329,13 +329,13 @@ private fun StmtCard(r: StmtRow, cur: String, dateOf: (String) -> String, onClic
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("⁦${dateOf(r.date)}⁩", color = HP.Muted, fontSize = 12.sp)
-                if (r.saleId != null) Text("عرض الفاتورة ‹", color = HP.Primary, fontSize = 12.sp)
+                if (r.saleId != null) Text(tr("عرض الفاتورة ‹"), color = HP.Primary, fontSize = 12.sp)
             }
             Text(r.label, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 if (r.debit > 0) Text("+ ${money(r.debit, cur)}", color = HP.Danger, fontWeight = FontWeight.Bold)
                 else Text("− ${money(r.credit, cur)}", color = HP.Success, fontWeight = FontWeight.Bold)
-                Text("الرصيد: ${money(r.running, cur)}", color = HP.Muted, fontSize = 13.sp)
+                Text(tr("الرصيد: {0}", money(r.running, cur)), color = HP.Muted, fontSize = 13.sp)
             }
         }
     }
@@ -349,7 +349,7 @@ private fun SaleDetailDialog(repo: Repo, shop: Shop, saleId: String, onAuthLost:
         onDismissRequest = onClose,
         title = {
             val n = (l.state as? Load.Ok)?.value?.number
-            Text(if (n != null) "فاتورة بيع N° $n" else "فاتورة بيع")
+            Text(if (n != null) tr("فاتورة بيع N° {0}", n) else tr("فاتورة بيع"))
         },
         text = {
             when (val s = l.state) {
@@ -357,7 +357,7 @@ private fun SaleDetailDialog(repo: Repo, shop: Shop, saleId: String, onAuthLost:
                 is Load.Err -> Text(errorText(s.error), color = HP.Danger)
                 is Load.Ok -> {
                     val d = s.value
-                    if (d == null) Text("الفاتورة غير موجودة (ربما حُذفت).", color = HP.Muted)
+                    if (d == null) Text(tr("الفاتورة غير موجودة (ربما حُذفت)."), color = HP.Muted)
                     else Column(Modifier.verticalScroll(rememberScrollState())) {
                         d.items.forEach {
                             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -366,17 +366,17 @@ private fun SaleDetailDialog(repo: Repo, shop: Shop, saleId: String, onAuthLost:
                             }
                         }
                         HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                        KV("المجموع", money(d.subtotal, cur))
-                        if (d.discount > 0) KV("التخفيض", money(d.discount, cur))
-                        KV("الإجمالي", money(d.total, cur))
-                        KV("المدفوع", money(d.paid, cur))
-                        if (d.total - d.paid > 0.009) KV("الباقي (دين)", money(d.total - d.paid, cur))
-                        KV("طريقة الدفع", d.method)
+                        KV(tr("المجموع"), money(d.subtotal, cur))
+                        if (d.discount > 0) KV(tr("التخفيض"), money(d.discount, cur))
+                        KV(tr("الإجمالي"), money(d.total, cur))
+                        KV(tr("المدفوع"), money(d.paid, cur))
+                        if (d.total - d.paid > 0.009) KV(tr("الباقي (دين)"), money(d.total - d.paid, cur))
+                        KV(tr("طريقة الدفع"), d.method)
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onClose) { Text("إغلاق") } },
+        confirmButton = { TextButton(onClick = onClose) { Text(tr("إغلاق")) } },
     )
 }
 

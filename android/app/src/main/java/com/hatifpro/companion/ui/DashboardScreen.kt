@@ -50,29 +50,29 @@ private fun DashboardBody(d: Dashboard, cur: String, goTab: (Int) -> Unit) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("اليوم", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = HP.Muted)
+        Text(tr("اليوم"), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = HP.Muted)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Stat("المبيعات", money(d.salesTotal, cur), "${d.salesCount} فاتورة", HP.Primary, Modifier.weight(1f))
-            Stat("ربح المبيعات", money(d.salesProfit, cur), "المقبوض ${money(d.salesPaid, cur)}", HP.Success, Modifier.weight(1f))
+            Stat(tr("المبيعات"), money(d.salesTotal, cur), tr("{0} فاتورة", d.salesCount), HP.Primary, Modifier.weight(1f))
+            Stat(tr("ربح المبيعات"), money(d.salesProfit, cur), tr("المقبوض {0}", money(d.salesPaid, cur)), HP.Success, Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Stat("مداخيل الصيانة", money(d.repairsIncome, cur), "أجهزة مُسلَّمة اليوم", HP.Primary, Modifier.weight(1f))
-            Stat("المصاريف", money(d.expenses, cur), "الصافي ${money(d.salesProfit + d.repairsIncome - d.expenses, cur)}", HP.Danger, Modifier.weight(1f))
+            Stat(tr("مداخيل الصيانة"), money(d.repairsIncome, cur), tr("أجهزة مُسلَّمة اليوم"), HP.Primary, Modifier.weight(1f))
+            Stat(tr("المصاريف"), money(d.expenses, cur), tr("الصافي {0}", money(d.salesProfit + d.repairsIncome - d.expenses, cur)), HP.Danger, Modifier.weight(1f))
         }
 
         Card {
             Column {
-                Text("مبيعات آخر 7 أيام", fontWeight = FontWeight.Bold)
+                Text(tr("مبيعات آخر 7 أيام"), fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
                 WeekChart(d, cur)
             }
         }
 
-        Text("يحتاج انتباهك", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = HP.Muted)
-        Alert("أجهزة جاهزة للتسليم", d.readyRepairs.toString(), HP.Success, HP.Success50) { goTab(2) }
-        Alert("صيانات مفتوحة", d.openRepairs.toString(), HP.Primary, HP.Primary50) { goTab(2) }
-        Alert("منتجات تحت الحد الأدنى", d.lowStock.toString(), HP.Warning, HP.Warning50) { goTab(3) }
-        Alert("ديون الزبائن", money(d.customersDebt, cur), HP.Danger, HP.Danger50) { goTab(4) }
+        Text(tr("يحتاج انتباهك"), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = HP.Muted)
+        Alert(tr("أجهزة جاهزة للتسليم"), d.readyRepairs.toString(), HP.Success, HP.Success50) { goTab(2) }
+        Alert(tr("صيانات مفتوحة"), d.openRepairs.toString(), HP.Primary, HP.Primary50) { goTab(2) }
+        Alert(tr("منتجات تحت الحد الأدنى"), d.lowStock.toString(), HP.Warning, HP.Warning50) { goTab(3) }
+        Alert(tr("ديون الزبائن"), money(d.customersDebt, cur), HP.Danger, HP.Danger50) { goTab(4) }
     }
 }
 
@@ -104,14 +104,15 @@ private fun Alert(title: String, value: String, fg: Color, bg: Color, onClick: (
 @Composable
 private fun WeekChart(d: Dashboard, cur: String) {
     val max = (d.week.maxOfOrNull { it.total } ?: 0.0).coerceAtLeast(1.0)
-    val locale = Locale("ar")
+    val locale = Locale(UiPrefs.lang)
+    val rtl = UiPrefs.rtl
     Canvas(Modifier.fillMaxWidth().height(120.dp)) {
         val n = d.week.size
         val slot = size.width / n
         val barW = slot * 0.55f
         d.week.forEachIndexed { i, day ->
-            // RTL: today on the left end visually mirrors the Arabic reading order.
-            val x = size.width - (i + 1) * slot + (slot - barW) / 2
+            // Same order as the day labels below: from the right in Arabic, from the left otherwise.
+            val x = (if (rtl) size.width - (i + 1) * slot else i * slot) + (slot - barW) / 2
             val h = (day.total / max * size.height).toFloat().coerceAtLeast(3f)
             drawRoundRect(
                 color = if (i == n - 1) HP.Primary else HP.Primary.copy(alpha = 0.35f),
@@ -128,5 +129,5 @@ private fun WeekChart(d: Dashboard, cur: String) {
             )
         }
     }
-    Text("أعلى يوم: ${money(d.week.maxOf { it.total }, cur)}", fontSize = 12.sp, color = HP.Muted)
+    Text(tr("أعلى يوم: {0}", money(d.week.maxOf { it.total }, cur)), fontSize = 12.sp, color = HP.Muted)
 }

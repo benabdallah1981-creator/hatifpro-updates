@@ -125,14 +125,14 @@ private fun SetupScreen(repo: Repo, onDone: () -> Unit) {
     var url by rememberSaveable { mutableStateOf(repo.sb.baseUrl) }
     var key by rememberSaveable { mutableStateOf(repo.sb.apiKey) }
     var err by remember { mutableStateOf<String?>(null) }
-    AuthFrame("ربط التطبيق بمحلّك", "أدخل نفس رابط ومفتاح Supabase المستعملين في برنامج الحاسوب (الإعدادات ← الوضع السحابي).") {
+    AuthFrame(tr("ربط التطبيق بمحلّك"), tr("أدخل نفس رابط ومفتاح Supabase المستعملين في برنامج الحاسوب (الإعدادات ← الوضع السحابي).")) {
         OutlinedTextField(
-            url, { url = it }, label = { Text("رابط Supabase") }, singleLine = true, textStyle = ltrField,
+            url, { url = it }, label = { Text(tr("رابط Supabase")) }, singleLine = true, textStyle = ltrField,
             placeholder = { Text("https://xxxx.supabase.co") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(
-            key, { key = it }, label = { Text("المفتاح العام (anon / publishable)") }, textStyle = ltrField,
+            key, { key = it }, label = { Text(tr("المفتاح العام (anon / publishable)")) }, textStyle = ltrField,
             maxLines = 3, modifier = Modifier.fillMaxWidth(),
         )
         err?.let { Text(it, color = HP.Danger) }
@@ -140,16 +140,16 @@ private fun SetupScreen(repo: Repo, onDone: () -> Unit) {
             onClick = {
                 val u = com.hatifpro.companion.data.Supabase.normalizeUrl(url)
                 err = when {
-                    !u.startsWith("https://") || !u.contains('.') -> "الرابط غير صحيح. مثال: https://xxxx.supabase.co"
-                    key.isBlank() -> "أدخل المفتاح"
+                    !u.startsWith("https://") || !u.contains('.') -> tr("الرابط غير صحيح. مثال: https://xxxx.supabase.co")
+                    key.isBlank() -> tr("أدخل المفتاح")
                     else -> null
                 }
                 if (err == null) { repo.sb.configure(u, key); onDone() }
             },
             modifier = Modifier.fillMaxWidth().height(50.dp),
-        ) { Text("متابعة") }
+        ) { Text(tr("متابعة")) }
         Text(
-            "ملاحظة: التطبيق يعمل مع الوضع السحابي فقط. النسخة المحلية تبقى بياناتها على الحاسوب.",
+            tr("ملاحظة: التطبيق يعمل مع الوضع السحابي فقط. النسخة المحلية تبقى بياناتها على الحاسوب."),
             color = HP.Muted, fontSize = 12.sp, textAlign = TextAlign.Center,
         )
     }
@@ -162,13 +162,13 @@ private fun LoginScreen(repo: Repo, onBack: () -> Unit, onDone: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    AuthFrame("تسجيل الدخول", "استعمل نفس حساب برنامج Hatif Pro") {
+    AuthFrame(tr("تسجيل الدخول"), tr("استعمل نفس حساب برنامج Hatif Pro")) {
         OutlinedTextField(
-            email, { email = it }, label = { Text("البريد الإلكتروني") }, singleLine = true, textStyle = ltrField,
+            email, { email = it }, label = { Text(tr("البريد الإلكتروني")) }, singleLine = true, textStyle = ltrField,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(
-            pass, { pass = it }, label = { Text("كلمة المرور") }, singleLine = true, textStyle = ltrField,
+            pass, { pass = it }, label = { Text(tr("كلمة المرور")) }, singleLine = true, textStyle = ltrField,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth(),
         )
@@ -182,7 +182,7 @@ private fun LoginScreen(repo: Repo, onBack: () -> Unit, onDone: () -> Unit) {
                         repo.sb.signIn(email, pass)
                         if (repo.shop() == null) {
                             repo.sb.signOut()
-                            err = "هذا الحساب غير مرتبط بأي محل."
+                            err = tr("هذا الحساب غير مرتبط بأي محل.")
                         } else onDone()
                     } catch (e: Exception) {
                         err = errorText(e)
@@ -193,20 +193,20 @@ private fun LoginScreen(repo: Repo, onBack: () -> Unit, onDone: () -> Unit) {
             modifier = Modifier.fillMaxWidth().height(50.dp),
         ) {
             if (busy) CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
-            else Text("دخول")
+            else Text(tr("دخول"))
         }
-        TextButton(onClick = onBack) { Text("تغيير مشروع Supabase") }
+        TextButton(onClick = onBack) { Text(tr("تغيير مشروع Supabase")) }
     }
 }
 
 private data class Tab(val title: String, val icon: ImageVector)
 
-private val TABS = listOf(
-    Tab("الرئيسية", Icons.Filled.SpaceDashboard),
-    Tab("البيع", Icons.Filled.PointOfSale),
-    Tab("الصيانة", Icons.Filled.Build),
-    Tab("المخزون", Icons.Filled.Inventory2),
-    Tab("الديون", Icons.Filled.AccountBalanceWallet),
+private val TABS get() = listOf(
+    Tab(tr("الرئيسية"), Icons.Filled.SpaceDashboard),
+    Tab(tr("البيع"), Icons.Filled.PointOfSale),
+    Tab(tr("الصيانة"), Icons.Filled.Build),
+    Tab(tr("المخزون"), Icons.Filled.Inventory2),
+    Tab(tr("الديون"), Icons.Filled.AccountBalanceWallet),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -237,10 +237,10 @@ private fun MainScreen(repo: Repo, lock: AppLock, onAuthLost: () -> Unit, onSign
                 },
                 actions = {
                     IconButton(onClick = { security = true }) {
-                        Icon(Icons.Filled.Settings, "الأمان", tint = Color.White)
+                        Icon(Icons.Filled.Settings, tr("الإعدادات"), tint = Color.White)
                     }
                     IconButton(onClick = { askLogout = true }) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, "خروج", tint = Color.White)
+                        Icon(Icons.AutoMirrored.Filled.Logout, tr("خروج"), tint = Color.White)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = HP.Side, titleContentColor = Color.White),
@@ -271,10 +271,10 @@ private fun MainScreen(repo: Repo, lock: AppLock, onAuthLost: () -> Unit, onSign
 
     if (askLogout) AlertDialog(
         onDismissRequest = { askLogout = false },
-        title = { Text("تسجيل الخروج") },
-        text = { Text("هل تريد الخروج من الحساب ${repo.sb.email}؟") },
-        confirmButton = { TextButton(onClick = { askLogout = false; onSignOut() }) { Text("خروج", color = HP.Danger) } },
-        dismissButton = { TextButton(onClick = { askLogout = false }) { Text("إلغاء") } },
+        title = { Text(tr("تسجيل الخروج")) },
+        text = { Text(tr("هل تريد الخروج من الحساب {0}؟", repo.sb.email)) },
+        confirmButton = { TextButton(onClick = { askLogout = false; onSignOut() }) { Text(tr("خروج"), color = HP.Danger) } },
+        dismissButton = { TextButton(onClick = { askLogout = false }) { Text(tr("إلغاء")) } },
     )
 
     if (security) SecuritySettings(lock, s.name) { security = false }

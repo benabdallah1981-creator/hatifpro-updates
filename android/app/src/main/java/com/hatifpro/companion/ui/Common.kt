@@ -69,7 +69,7 @@ fun <T> LoadView(l: Loader<T>, content: @Composable (T) -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(errorText(s.error), color = HP.Danger, textAlign = TextAlign.Center)
-            Button(onClick = l.reload, modifier = Modifier.padding(top = 12.dp)) { Text("إعادة المحاولة") }
+            Button(onClick = l.reload, modifier = Modifier.padding(top = 12.dp)) { Text(tr("إعادة المحاولة")) }
         }
         is Load.Ok -> content(s.value)
     }

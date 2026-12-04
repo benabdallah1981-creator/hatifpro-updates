@@ -118,7 +118,7 @@ class PosState(private val store: SharedPreferences? = null) {
     fun add(p: Product): String? {
         val i = lines.indexOfFirst { it.product.id == p.id }
         val newQty = (if (i >= 0) lines[i].qty else 0.0) + 1
-        if (!p.isService && newQty > p.qty) return "الكمية المتوفرة من «${p.name}»: ${qty(p.qty)}"
+        if (!p.isService && newQty > p.qty) return tr("الكمية المتوفرة من «{0}»: {1}", p.name, qty(p.qty))
         if (i >= 0) lines[i] = lines[i].copy(qty = newQty) else lines.add(CartLine(p, 1.0, priceOf(p)))
         return null
     }
@@ -126,7 +126,7 @@ class PosState(private val store: SharedPreferences? = null) {
     fun setQty(i: Int, q: Double): String? {
         val l = lines[i]
         if (q <= 0) { lines.removeAt(i); return null }
-        if (!l.product.isService && q > l.product.qty) return "الكمية المتوفرة: ${qty(l.product.qty)}"
+        if (!l.product.isService && q > l.product.qty) return tr("الكمية المتوفرة: {0}", qty(l.product.qty))
         lines[i] = l.copy(qty = q)
         return null
     }
@@ -155,27 +155,27 @@ fun PosScreen(repo: Repo, shop: Shop, pos: PosState, onAuthLost: () -> Unit) {
     val scanner = rememberLauncherForActivityResult(ScanContract()) { res ->
         val code = res.contents ?: return@rememberLauncherForActivityResult
         val hit = products.firstOrNull { it.barcode == code || it.sku == code }
-        if (hit != null) addAndReport(hit) else toast(ctx, "لا يوجد منتج بهذا الباركود")
+        if (hit != null) addAndReport(hit) else toast(ctx, tr("لا يوجد منتج بهذا الباركود"))
     }
 
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(
             q, { q = it }, singleLine = true,
-            placeholder = { Text("ابحث عن منتج لإضافته") },
+            placeholder = { Text(tr("ابحث عن منتج لإضافته")) },
             leadingIcon = { Icon(Icons.Filled.Search, null) },
             trailingIcon = {
                 Row {
-                    if (q.isNotEmpty()) IconButton(onClick = { q = "" }) { Icon(Icons.Filled.Clear, "مسح") }
+                    if (q.isNotEmpty()) IconButton(onClick = { q = "" }) { Icon(Icons.Filled.Clear, tr("مسح")) }
                     IconButton(onClick = {
-                        scanner.launch(ScanOptions().setPrompt("امسح باركود المنتج").setBeepEnabled(true).setOrientationLocked(true))
-                    }) { Icon(Icons.Filled.QrCodeScanner, "مسح الباركود", tint = HP.Primary) }
+                        scanner.launch(ScanOptions().setPrompt(tr("امسح باركود المنتج")).setBeepEnabled(true).setOrientationLocked(true))
+                    }) { Icon(Icons.Filled.QrCodeScanner, tr("مسح الباركود"), tint = HP.Primary) }
                 }
             },
             modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp),
         )
         Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = !pos.wholesale, onClick = { pos.toggleWholesale(false) }, label = { Text("سعر التجزئة") })
-            FilterChip(selected = pos.wholesale, onClick = { pos.toggleWholesale(true) }, label = { Text("سعر الجملة") })
+            FilterChip(selected = !pos.wholesale, onClick = { pos.toggleWholesale(false) }, label = { Text(tr("سعر التجزئة")) })
+            FilterChip(selected = pos.wholesale, onClick = { pos.toggleWholesale(true) }, label = { Text(tr("سعر الجملة")) })
         }
 
         Box(Modifier.weight(1f)) {
@@ -186,7 +186,7 @@ fun PosScreen(repo: Repo, shop: Shop, pos: PosState, onAuthLost: () -> Unit) {
                         listOf(p.name, p.brand, p.model, p.barcode, p.sku).any { it.lowercase().contains(needle) }
                     }.take(40)
                     LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (hits.isEmpty()) item { EmptyState("لا توجد نتائج") }
+                        if (hits.isEmpty()) item { EmptyState(tr("لا توجد نتائج")) }
                         items(hits, key = { it.id }) { p ->
                             Card(Modifier.clickable { addAndReport(p); q = "" }) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -195,8 +195,8 @@ fun PosScreen(repo: Repo, shop: Shop, pos: PosState, onAuthLost: () -> Unit) {
                                         Text(money(pos.priceOf(p), cur), color = HP.Primary, fontSize = 13.sp)
                                     }
                                     when {
-                                        p.isService -> Pill("خدمة", HP.Primary50, HP.Primary)
-                                        p.qty <= 0 -> Pill("نفد", HP.Danger50, HP.Danger)
+                                        p.isService -> Pill(tr("خدمة"), HP.Primary50, HP.Primary)
+                                        p.qty <= 0 -> Pill(tr("نفد"), HP.Danger50, HP.Danger)
                                         else -> Pill(qty(p.qty), if (p.low) HP.Warning50 else HP.Success50, if (p.low) HP.Warning else HP.Success)
                                     }
                                 }
@@ -205,7 +205,7 @@ fun PosScreen(repo: Repo, shop: Shop, pos: PosState, onAuthLost: () -> Unit) {
                     }
                 }
             } else if (pos.lines.isEmpty()) {
-                EmptyState("السلة فارغة\nابحث عن منتج أو امسح الباركود")
+                EmptyState(tr("السلة فارغة\nابحث عن منتج أو امسح الباركود"))
             } else {
                 LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     itemsIndexed(pos.lines, key = { _, it -> it.product.id }) { i, line ->
@@ -225,15 +225,15 @@ fun PosScreen(repo: Repo, shop: Shop, pos: PosState, onAuthLost: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("${pos.lines.size} منتج", color = HP.Muted)
+                Text(tr("{0} منتج", pos.lines.size), color = HP.Muted)
                 Text(money(pos.subtotal, cur), fontWeight = FontWeight.Bold, fontSize = 20.sp, color = HP.Text)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (pos.lines.isNotEmpty()) TextButton(onClick = { pos.lines.clear() }) { Text("إفراغ", color = HP.Danger) }
+                if (pos.lines.isNotEmpty()) TextButton(onClick = { pos.lines.clear() }) { Text(tr("إفراغ"), color = HP.Danger) }
                 Button(
                     onClick = { checkout = true }, enabled = pos.lines.isNotEmpty(),
                     modifier = Modifier.weight(1f).height(50.dp),
-                ) { Text("إتمام البيع", fontSize = 16.sp) }
+                ) { Text(tr("إتمام البيع"), fontSize = 16.sp) }
             }
         }
     }
@@ -251,7 +251,7 @@ fun PosScreen(repo: Repo, shop: Shop, pos: PosState, onAuthLost: () -> Unit) {
     if (checkout) CheckoutDialog(repo, shop, pos, onAuthLost, onDismiss = { checkout = false }) { number ->
         checkout = false
         pos.lines.clear()
-        toast(ctx, if (number != null) "تم البيع ✅ فاتورة رقم $number" else "تم البيع ✅")
+        toast(ctx, if (number != null) tr("تم البيع ✅ فاتورة رقم {0}", number) else tr("تم البيع ✅"))
         l.reload() // fresh stock
     }
 }
@@ -265,9 +265,9 @@ private fun CartRow(line: CartLine, cur: String, onMinus: () -> Unit, onPlus: ()
                 Text("${money(line.unitPrice, cur)} × ${qty(line.qty)}", color = HP.Muted, fontSize = 12.sp)
                 Text(money(line.unitPrice * line.qty, cur), color = HP.Primary, fontWeight = FontWeight.Bold)
             }
-            IconButton(onClick = onMinus) { Icon(if (line.qty <= 1) Icons.Filled.Delete else Icons.Filled.Remove, "إنقاص", tint = HP.Danger) }
+            IconButton(onClick = onMinus) { Icon(if (line.qty <= 1) Icons.Filled.Delete else Icons.Filled.Remove, tr("إنقاص"), tint = HP.Danger) }
             Text(qty(line.qty), fontWeight = FontWeight.Bold, fontSize = 16.sp)
-            IconButton(onClick = onPlus) { Icon(Icons.Filled.Add, "زيادة", tint = HP.Primary) }
+            IconButton(onClick = onPlus) { Icon(Icons.Filled.Add, tr("زيادة"), tint = HP.Primary) }
         }
     }
 }
@@ -283,18 +283,18 @@ private fun EditLineDialog(line: CartLine, cur: String, onDismiss: () -> Unit, o
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
-                    q, { q = it }, label = { Text("الكمية") }, singleLine = true,
+                    q, { q = it }, label = { Text(tr("الكمية")) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
                 OutlinedTextField(
-                    price, { price = it }, label = { Text("سعر الوحدة") }, singleLine = true,
+                    price, { price = it }, label = { Text(tr("سعر الوحدة")) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
-                KV("سعر التجزئة", money(p.price, cur))
-                if (p.price2 > 0) KV("سعر الجملة", money(p.price2, cur))
-                if (!p.isService) KV("المتوفر", qty(p.qty))
+                KV(tr("سعر التجزئة"), money(p.price, cur))
+                if (p.price2 > 0) KV(tr("سعر الجملة"), money(p.price2, cur))
+                if (!p.isService) KV(tr("المتوفر"), qty(p.qty))
                 val pr = price.toNum()
-                if (pr != null && pr < p.cost) Text("⚠️ السعر أقل من سعر الشراء", color = HP.Danger, fontSize = 12.sp)
+                if (pr != null && pr < p.cost) Text(tr("⚠️ السعر أقل من سعر الشراء"), color = HP.Danger, fontSize = 12.sp)
             }
         },
         confirmButton = {
@@ -302,12 +302,12 @@ private fun EditLineDialog(line: CartLine, cur: String, onDismiss: () -> Unit, o
                 val nq = q.toNum(); val np = price.toNum()
                 if (nq == null || np == null || np < 0) return@TextButton
                 onSave(nq, np)
-            }) { Text("حفظ") }
+            }) { Text(tr("حفظ")) }
         },
         dismissButton = {
             Row {
-                TextButton(onClick = { onSave(0.0, line.unitPrice) }) { Text("حذف", color = HP.Danger) }
-                TextButton(onClick = onDismiss) { Text("إلغاء") }
+                TextButton(onClick = { onSave(0.0, line.unitPrice) }) { Text(tr("حذف"), color = HP.Danger) }
+                TextButton(onClick = onDismiss) { Text(tr("إلغاء")) }
             }
         },
     )
@@ -355,22 +355,22 @@ private fun CheckoutDialog(
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("إتمام البيع") },
+        title = { Text(tr("إتمام البيع")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                KV("المجموع", money(subtotal, cur))
+                KV(tr("المجموع"), money(subtotal, cur))
                 OutlinedTextField(
-                    discount, { discount = it }, label = { Text("التخفيض") }, singleLine = true,
+                    discount, { discount = it }, label = { Text(tr("التخفيض")) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth(),
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("الإجمالي", fontWeight = FontWeight.Bold)
+                    Text(tr("الإجمالي"), fontWeight = FontWeight.Bold)
                     Text(money(total, cur), fontWeight = FontWeight.Bold, color = HP.Primary, fontSize = 18.sp)
                 }
                 HorizontalDivider()
 
                 // Customer
-                Text("الزبون", fontWeight = FontWeight.SemiBold)
+                Text(tr("الزبون"), fontWeight = FontWeight.SemiBold)
                 if (customer != null) {
                     Row(
                         Modifier.fillMaxWidth().background(HP.Primary50, RoundedCornerShape(10.dp)).padding(10.dp),
@@ -378,14 +378,14 @@ private fun CheckoutDialog(
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(customer!!.name, fontWeight = FontWeight.SemiBold)
-                            if (balance > 0.009) Text("دين سابق: ${money(balance, cur)}", color = HP.Danger, fontSize = 12.sp)
+                            if (balance > 0.009) Text(tr("دين سابق: {0}", money(balance, cur)), color = HP.Danger, fontSize = 12.sp)
                         }
-                        IconButton(onClick = { customer = null; limitAck = false }) { Icon(Icons.Filled.Clear, "إزالة") }
+                        IconButton(onClick = { customer = null; limitAck = false }) { Icon(Icons.Filled.Clear, tr("إزالة")) }
                     }
                 } else {
-                    Text("زبون عابر (الدفع كامل)", color = HP.Muted, fontSize = 13.sp)
+                    Text(tr("زبون عابر (الدفع كامل)"), color = HP.Muted, fontSize = 13.sp)
                     OutlinedTextField(
-                        cq, { cq = it }, singleLine = true, placeholder = { Text("ابحث عن زبون للبيع بالدين") },
+                        cq, { cq = it }, singleLine = true, placeholder = { Text(tr("ابحث عن زبون للبيع بالدين")) },
                         leadingIcon = { Icon(Icons.Filled.Search, null) }, modifier = Modifier.fillMaxWidth(),
                     )
                     if (cq.isNotBlank()) {
@@ -410,22 +410,22 @@ private fun CheckoutDialog(
 
                 OutlinedTextField(
                     paidText ?: numInput(total), { paidText = it; limitAck = false },
-                    label = { Text("المدفوع") }, singleLine = true,
+                    label = { Text(tr("المدفوع")) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth(),
                 )
                 when {
-                    paid > total && customer == null -> KV("الباقي للزبون", money(paid - total, cur))
-                    paid > total -> Text("الزائد ${money(paid - total, cur)} يُخصم من دينه السابق", color = HP.Success, fontSize = 12.sp)
-                    paid < total && customer != null -> Text("يُسجَّل ${money(total - paid, cur)} دينًا على الزبون", color = HP.Warning, fontSize = 12.sp)
+                    paid > total && customer == null -> KV(tr("الباقي للزبون"), money(paid - total, cur))
+                    paid > total -> Text(tr("الزائد {0} يُخصم من دينه السابق", money(paid - total, cur)), color = HP.Success, fontSize = 12.sp)
+                    paid < total && customer != null -> Text(tr("يُسجَّل {0} دينًا على الزبون", money(total - paid, cur)), color = HP.Warning, fontSize = 12.sp)
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("cash" to "نقدًا", "ccp" to "CCP / بريدي موب", "card" to "بطاقة", "transfer" to "تحويل بنكي").forEach { (k, t) ->
+                    listOf("cash" to tr("نقدًا"), "ccp" to tr("CCP / بريدي موب"), "card" to tr("بطاقة"), "transfer" to tr("تحويل بنكي")).forEach { (k, t) ->
                         FilterChip(selected = method == k, onClick = { method = k }, label = { Text(t) })
                     }
                 }
                 if (overLimit) Text(
-                    "⚠️ ${customer!!.name} سيتجاوز سقف الدين (${money(limit, cur)}). الرصيد بعد البيع: ${money(after, cur)}" +
-                        if (d?.role != "admin") "\nفقط المدير يمكنه تجاوز السقف." else "",
+                    tr("⚠️ {0} سيتجاوز سقف الدين ({1}). الرصيد بعد البيع: {2}", customer!!.name, money(limit, cur), money(after, cur)) +
+                        if (d?.role != "admin") tr("\nفقط المدير يمكنه تجاوز السقف.") else "",
                     color = HP.Danger, fontSize = 12.sp,
                 )
                 err?.let { Text(it, color = HP.Danger) }
@@ -436,10 +436,10 @@ private fun CheckoutDialog(
                 enabled = !busy && d != null,
                 onClick = {
                     err = null
-                    if (customer == null && paid < total) { err = "الزبون العابر يجب أن يدفع المبلغ كاملاً. اختر زبونًا للبيع بالدين."; return@TextButton }
+                    if (customer == null && paid < total) { err = tr("الزبون العابر يجب أن يدفع المبلغ كاملاً. اختر زبونًا للبيع بالدين."); return@TextButton }
                     if (overLimit) {
-                        if (d?.role != "admin") { err = "تم تجاوز سقف الدين."; return@TextButton }
-                        if (!limitAck) { limitAck = true; err = "اضغط مرة أخرى للمتابعة رغم تجاوز السقف."; return@TextButton }
+                        if (d?.role != "admin") { err = tr("تم تجاوز سقف الدين."); return@TextButton }
+                        if (!limitAck) { limitAck = true; err = tr("اضغط مرة أخرى للمتابعة رغم تجاوز السقف."); return@TextButton }
                     }
                     busy = true
                     val c = customer
@@ -450,7 +450,7 @@ private fun CheckoutDialog(
                             val extra = if (c != null) (paid - total).coerceAtLeast(0.0) else 0.0
                             if (c != null && extra > 0.009) {
                                 try { repo.extraPayment(c.id, extra, method, res) } catch (e: Exception) {
-                                    toast(ctx, "تم البيع، لكن لم تُسجَّل دفعة الدين السابق: ${errorText(e)}")
+                                    toast(ctx, tr("تم البيع، لكن لم تُسجَّل دفعة الدين السابق: {0}", errorText(e)))
                                 }
                             }
                             onDone(res.number)
@@ -462,9 +462,9 @@ private fun CheckoutDialog(
                 },
             ) {
                 if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                else Text(if (limitAck) "متابعة رغم السقف" else "تأكيد البيع", fontWeight = FontWeight.Bold)
+                else Text(if (limitAck) tr("متابعة رغم السقف") else tr("تأكيد البيع"), fontWeight = FontWeight.Bold)
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("إلغاء") } },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(tr("إلغاء")) } },
     )
 }

@@ -90,14 +90,14 @@ fun DebtsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = kind == "customer", onClick = { kind = "customer" }, label = { Text("ديون الزبائن (لنا)") })
-            FilterChip(selected = kind == "supplier", onClick = { kind = "supplier" }, label = { Text("ديون الموردين (علينا)") })
+            FilterChip(selected = kind == "customer", onClick = { kind = "customer" }, label = { Text(tr("ديون الزبائن (لنا)")) })
+            FilterChip(selected = kind == "supplier", onClick = { kind = "supplier" }, label = { Text(tr("ديون الموردين (علينا)")) })
         }
         OutlinedTextField(
             q, { q = it }, singleLine = true,
-            placeholder = { Text("بحث بالاسم أو الهاتف") },
+            placeholder = { Text(tr("بحث بالاسم أو الهاتف")) },
             leadingIcon = { Icon(Icons.Filled.Search, null) },
-            trailingIcon = { if (q.isNotEmpty()) IconButton(onClick = { q = "" }) { Icon(Icons.Filled.Clear, "مسح") } },
+            trailingIcon = { if (q.isNotEmpty()) IconButton(onClick = { q = "" }) { Icon(Icons.Filled.Clear, tr("مسح")) } },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
         )
         LoadView(l) { all ->
@@ -116,10 +116,10 @@ fun DebtsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
                     if (kind == "customer") item {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = { picker = "pay" }, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Filled.Payments, null); Spacer(Modifier.width(6.dp)); Text("دفعة", maxLines = 1)
+                                Icon(Icons.Filled.Payments, null); Spacer(Modifier.width(6.dp)); Text(tr("دفعة"), maxLines = 1)
                             }
                             OutlinedButton(onClick = { picker = "stmt" }, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.AutoMirrored.Filled.ReceiptLong, null); Spacer(Modifier.width(6.dp)); Text("كشف حساب", maxLines = 1)
+                                Icon(Icons.AutoMirrored.Filled.ReceiptLong, null); Spacer(Modifier.width(6.dp)); Text(tr("كشف حساب"), maxLines = 1)
                             }
                         }
                     }
@@ -127,7 +127,7 @@ fun DebtsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
                         Card {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(
-                                    if (needle.isEmpty()) "المجموع (${all.size})" else "المجموع (${list.size} من ${all.size})",
+                                    if (needle.isEmpty()) tr("المجموع ({0})", all.size) else tr("المجموع ({0} من {1})", list.size, all.size),
                                     fontWeight = FontWeight.Bold,
                                 )
                                 Text(
@@ -137,7 +137,7 @@ fun DebtsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
                             }
                         }
                     }
-                    if (list.isEmpty()) item { EmptyState(if (needle.isEmpty()) "لا توجد ديون 👌" else "لا توجد نتائج") }
+                    if (list.isEmpty()) item { EmptyState(if (needle.isEmpty()) tr("لا توجد ديون 👌") else tr("لا توجد نتائج")) }
                     items(list, key = { it.id }) { b ->
                         val isCustomer = kind == "customer"
                         DebtRow(
@@ -177,21 +177,21 @@ internal fun PaymentReceiptDialog(shop: Shop, s: SavedPayment, onClose: () -> Un
     val cur = shop.currency
     AlertDialog(
         onDismissRequest = { onClose() },
-        title = { Text("تم حفظ العملية ✅") },
+        title = { Text(tr("تم حفظ العملية ✅")) },
         text = {
             Column {
-                KV("الزبون", s.who.name)
-                KV(if (s.amount >= 0) "المبلغ المستلم" else "أُضيف إلى الدين", money(kotlin.math.abs(s.amount), cur))
-                KV("الرصيد الحالي", money(s.newBalance, cur))
+                KV(tr("الزبون"), s.who.name)
+                KV(if (s.amount >= 0) tr("المبلغ المستلم") else tr("أُضيف إلى الدين"), money(kotlin.math.abs(s.amount), cur))
+                KV(tr("الرصيد الحالي"), money(s.newBalance, cur))
             }
         },
         confirmButton = {
             if (waPhone(s.who.phone).isNotEmpty()) TextButton(onClick = {
                 openWhatsApp(ctx, s.who.phone, receiptMessage(s, shop))
                 onClose()
-            }) { Text("إرسال وصل عبر واتساب", color = HP.Success) }
+            }) { Text(tr("إرسال وصل عبر واتساب"), color = HP.Success) }
         },
-        dismissButton = { TextButton(onClick = { onClose() }) { Text("إغلاق") } },
+        dismissButton = { TextButton(onClick = { onClose() }) { Text(tr("إغلاق")) } },
     )
 }
 
@@ -209,9 +209,9 @@ private fun DebtRow(
                     Text(money(b.balance, cur), color = HP.Danger, fontWeight = FontWeight.Bold)
                 }
                 if (b.phone.isNotBlank()) {
-                    IconButton(onClick = onCall) { Icon(Icons.Filled.Call, "اتصال", tint = HP.Primary) }
+                    IconButton(onClick = onCall) { Icon(Icons.Filled.Call, tr("اتصال"), tint = HP.Primary) }
                     if (onWa != null) IconButton(onClick = onWa) {
-                        Icon(Icons.AutoMirrored.Filled.Chat, "واتساب", tint = HP.Success)
+                        Icon(Icons.AutoMirrored.Filled.Chat, tr("واتساب"), tint = HP.Success)
                     }
                 }
             }
@@ -219,13 +219,13 @@ private fun DebtRow(
                 Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (onStatement != null) OutlinedButton(onClick = onStatement, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.AutoMirrored.Filled.ReceiptLong, null); Spacer(Modifier.width(6.dp)); Text("كشف الحساب")
+                    Icon(Icons.AutoMirrored.Filled.ReceiptLong, null); Spacer(Modifier.width(6.dp)); Text(tr("كشف الحساب"))
                 }
                 if (onPay != null) Button(
                     onClick = onPay, modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(containerColor = HP.Success),
                 ) {
-                    Icon(Icons.Filled.Payments, null); Spacer(Modifier.width(6.dp)); Text("تسلّم دفعة")
+                    Icon(Icons.Filled.Payments, null); Spacer(Modifier.width(6.dp)); Text(tr("تسلّم دفعة"))
                 }
             }
         }
@@ -270,57 +270,57 @@ internal fun PaymentDialog(
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(if (negative) "دفعة بالسالب (إضافة للدين)" else "تسلّم دفعة", color = accent) },
+        title = { Text(if (negative) tr("دفعة بالسالب (إضافة للدين)") else tr("تسلّم دفعة"), color = accent) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(who.name, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                KV("الرصيد الحالي", money(who.balance, cur))
+                KV(tr("الرصيد الحالي"), money(who.balance, cur))
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = !negative, onClick = { negative = false },
-                        label = { Text("دفعة (تُنقص الدين)") },
+                        label = { Text(tr("دفعة (تُنقص الدين)")) },
                         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = HP.Success50, selectedLabelColor = HP.Success),
                     )
                     FilterChip(
                         selected = negative, onClick = { negative = true },
-                        label = { Text("بالسالب (تُضاف للدين)") },
+                        label = { Text(tr("بالسالب (تُضاف للدين)")) },
                         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = HP.Danger50, selectedLabelColor = HP.Danger),
                     )
                 }
                 Text(
-                    if (negative) "سالب: يُضاف المبلغ إلى دينه (دين سابق، أو مبلغ أرجعته له)."
-                    else "موجب: الزبون دفع لك مبلغًا فينقص دينه.",
+                    if (negative) tr("سالب: يُضاف المبلغ إلى دينه (دين سابق، أو مبلغ أرجعته له).")
+                    else tr("موجب: الزبون دفع لك مبلغًا فينقص دينه."),
                     color = HP.Muted, fontSize = 12.sp,
                 )
 
                 OutlinedTextField(
                     amountText, { amountText = it.replace("-", "") },
-                    label = { Text("المبلغ") }, singleLine = true,
+                    label = { Text(tr("المبلغ")) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (!negative && who.balance > 0.009) TextButton(onClick = { amountText = numInput(who.balance) }) {
-                    Text("كامل الدين: ${money(who.balance, cur)}")
+                    Text(tr("كامل الدين: {0}", money(who.balance, cur)))
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("cash" to "نقدًا", "ccp" to "CCP / بريدي موب", "card" to "بطاقة", "transfer" to "تحويل بنكي").forEach { (k, t) ->
+                    listOf("cash" to tr("نقدًا"), "ccp" to tr("CCP / بريدي موب"), "card" to tr("بطاقة"), "transfer" to tr("تحويل بنكي")).forEach { (k, t) ->
                         FilterChip(selected = method == k, onClick = { method = k }, label = { Text(t) })
                     }
                 }
                 OutlinedTextField(
-                    note, { note = it }, label = { Text("ملاحظة (اختياري)") }, maxLines = 3,
+                    note, { note = it }, label = { Text(tr("ملاحظة (اختياري)")) }, maxLines = 3,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(
                     Modifier.fillMaxWidth().background(if (negative) HP.Danger50 else HP.Success50, RoundedCornerShape(10.dp)).padding(10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text("الرصيد بعد العملية", fontWeight = FontWeight.SemiBold)
+                    Text(tr("الرصيد بعد العملية"), fontWeight = FontWeight.SemiBold)
                     Text(money(newBal, cur), fontWeight = FontWeight.Bold, color = if (newBal > 0.009) HP.Danger else HP.Success)
                 }
                 if (newBal < -0.009) Text(
-                    "الزائد ${money(-newBal, cur)} يصبح رصيدًا لصالح الزبون.",
+                    tr("الزائد {0} يصبح رصيدًا لصالح الزبون.", money(-newBal, cur)),
                     color = HP.Success, fontSize = 12.sp,
                 )
                 err?.let { Text(it, color = HP.Danger) }
@@ -330,30 +330,30 @@ internal fun PaymentDialog(
             TextButton(
                 enabled = !busy,
                 onClick = {
-                    if (amount <= 0) { err = "أدخل المبلغ"; return@TextButton }
+                    if (amount <= 0) { err = tr("أدخل المبلغ"); return@TextButton }
                     if (negative) confirmNeg = true else save()
                 },
             ) {
                 if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                else Text("حفظ", color = accent, fontWeight = FontWeight.Bold)
+                else Text(tr("حفظ"), color = accent, fontWeight = FontWeight.Bold)
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("إلغاء") } },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(tr("إلغاء")) } },
     )
 
     // Safety step for negative entries: easy to tap by mistake on a phone.
     if (confirmNeg) AlertDialog(
         onDismissRequest = { confirmNeg = false },
-        title = { Text("تأكيد الإضافة إلى الدين", color = HP.Danger) },
+        title = { Text(tr("تأكيد الإضافة إلى الدين"), color = HP.Danger) },
         text = {
             Text(
-                "سيُضاف ${money(amount, cur)} إلى دين ${who.name}.\nالرصيد بعد العملية: ${money(newBal, cur)}.\nتأكيد؟",
+                tr("سيُضاف {0} إلى دين {1}.\nالرصيد بعد العملية: {2}.\nتأكيد؟", money(amount, cur), who.name, money(newBal, cur)),
             )
         },
         confirmButton = {
-            TextButton(onClick = { confirmNeg = false; save() }) { Text("تأكيد", color = HP.Danger, fontWeight = FontWeight.Bold) }
+            TextButton(onClick = { confirmNeg = false; save() }) { Text(tr("تأكيد"), color = HP.Danger, fontWeight = FontWeight.Bold) }
         },
-        dismissButton = { TextButton(onClick = { confirmNeg = false }) { Text("إلغاء") } },
+        dismissButton = { TextButton(onClick = { confirmNeg = false }) { Text(tr("إلغاء")) } },
     )
 }
 
@@ -373,11 +373,11 @@ internal fun CustomerPicker(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("اختر الزبون") },
+        title = { Text(tr("اختر الزبون")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    q, { q = it }, singleLine = true, placeholder = { Text("الاسم أو الهاتف") },
+                    q, { q = it }, singleLine = true, placeholder = { Text(tr("الاسم أو الهاتف")) },
                     leadingIcon = { Icon(Icons.Filled.Search, null) }, modifier = Modifier.fillMaxWidth(),
                 )
                 when (val s = data.state) {
@@ -387,7 +387,7 @@ internal fun CustomerPicker(
                         val n = q.trim().lowercase()
                         val shown = s.value.customers.filter { n.isEmpty() || it.name.lowercase().contains(n) || it.phone.contains(n) }.take(50)
                         Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                            if (shown.isEmpty()) Text("لا توجد نتائج", color = HP.Muted)
+                            if (shown.isEmpty()) Text(tr("لا توجد نتائج"), color = HP.Muted)
                             shown.forEach { c ->
                                 val bal = s.value.balances[c.id] ?: 0.0
                                 Row(
@@ -408,7 +408,7 @@ internal fun CustomerPicker(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("إغلاق") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(tr("إغلاق")) } },
     )
 }
 

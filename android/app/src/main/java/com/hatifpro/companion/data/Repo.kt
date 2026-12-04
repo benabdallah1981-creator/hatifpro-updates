@@ -1,5 +1,6 @@
 package com.hatifpro.companion.data
 
+import com.hatifpro.companion.ui.tr
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import org.json.JSONArray
@@ -39,7 +40,7 @@ data class SaleDetail(
     val total: Double, val paid: Double, val method: String, val items: List<SaleItem>,
 )
 
-val METHOD_LABEL = mapOf("cash" to "نقدًا", "ccp" to "CCP / بريدي موب", "card" to "بطاقة", "transfer" to "تحويل بنكي")
+val METHOD_LABEL get() = mapOf("cash" to tr("نقدًا"), "ccp" to tr("CCP / بريدي موب"), "card" to tr("بطاقة"), "transfer" to tr("تحويل بنكي"))
 
 data class Product(
     val id: String, val name: String, val category: String, val brand: String, val model: String,
@@ -177,17 +178,17 @@ class Repo(val sb: Supabase) {
         data class Raw(val date: String, val k: Int, val label: String, val debit: Double, val credit: Double, val saleId: String?)
         val raw = ArrayList<Raw>()
         sales.await().forEach {
-            raw.add(Raw(it.s("created_at"), 0, "فاتورة بيع N° ${it.optLong("number")}", it.d("total"), 0.0, it.s("id")))
+            raw.add(Raw(it.s("created_at"), 0, tr("فاتورة بيع N° {0}", it.optLong("number")), it.d("total"), 0.0, it.s("id")))
         }
         repairs.await().forEach {
             val date = it.sn("delivered_at") ?: it.s("created_at")
-            raw.add(Raw(date, 0, "صيانة N° ${it.optLong("number")} — ${it.s("device")}", it.d("final_cost"), 0.0, null))
+            raw.add(Raw(date, 0, tr("صيانة N° {0} — {1}", it.optLong("number"), it.s("device")), it.d("final_cost"), 0.0, null))
         }
         pays.await().forEach {
             val a = it.d("amount")
             val m = METHOD_LABEL[it.s("method")] ?: it.s("method")
             val note = it.s("note").let { n -> if (n.isNotBlank()) " — $n" else "" }
-            val label = (if (a < 0) "دفعة بالسالب (إضافة للدين)" else "دفعة مستلمة") + " ($m)$note"
+            val label = (if (a < 0) tr("دفعة بالسالب (إضافة للدين)") else tr("دفعة مستلمة")) + " ($m)$note"
             raw.add(Raw(it.s("created_at"), 1, label, if (a < 0) -a else 0.0, if (a > 0) a else 0.0, null))
         }
         val sorted = raw.sortedWith(compareBy<Raw>({ epoch(it.date) }, { it.k }))

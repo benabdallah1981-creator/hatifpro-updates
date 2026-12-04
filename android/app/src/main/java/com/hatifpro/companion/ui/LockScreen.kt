@@ -12,6 +12,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -87,13 +89,13 @@ fun askBiometric(ctx: Context, title: String, onSuccess: () -> Unit) {
         override fun onAuthenticationError(code: Int, msg: CharSequence) {
             // Closing the prompt or choosing "use PIN" is not an error worth showing.
             if (code != BiometricPrompt.ERROR_NEGATIVE_BUTTON && code != BiometricPrompt.ERROR_USER_CANCELED &&
-                code != BiometricPrompt.ERROR_CANCELED) toast(act, "البصمة: $msg")
+                code != BiometricPrompt.ERROR_CANCELED) toast(act, tr("البصمة: {0}", msg))
         }
     })
     val info = BiometricPrompt.PromptInfo.Builder()
         .setTitle(title)
         .setSubtitle("Hatif Pro")
-        .setNegativeButtonText("استعمال الرمز")
+        .setNegativeButtonText(tr("استعمال الرمز"))
         .setAllowedAuthenticators(AUTHENTICATORS)
         .build()
     prompt.authenticate(info)
@@ -125,10 +127,10 @@ private fun PinPad(onDigit: (Char) -> Unit, onBack: () -> Unit, onBio: (() -> Un
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                if (onBio != null) Key(enabled, onBio) { Icon(Icons.Filled.Fingerprint, "البصمة", tint = HP.Primary, modifier = Modifier.size(32.dp)) }
+                if (onBio != null) Key(enabled, onBio) { Icon(Icons.Filled.Fingerprint, tr("البصمة"), tint = HP.Primary, modifier = Modifier.size(32.dp)) }
                 else Spacer(Modifier.size(72.dp))
                 Key(enabled, { onDigit('0') }) { Text("0", fontSize = 26.sp, fontWeight = FontWeight.SemiBold) }
-                Key(enabled, onBack) { Icon(Icons.AutoMirrored.Filled.Backspace, "مسح", tint = HP.Muted) }
+                Key(enabled, onBack) { Icon(Icons.AutoMirrored.Filled.Backspace, tr("مسح"), tint = HP.Muted) }
             }
         }
     }
@@ -190,7 +192,7 @@ fun LockOverlay(lock: AppLock, shopName: String, onForgot: () -> Unit) {
     val len = lock.pinLength.coerceIn(4, 6)
     val bioOn = lock.biometric && biometricAvailable(ctx)
 
-    LaunchedEffect(Unit) { if (bioOn && lock.waitRemainingMs() == 0L) askBiometric(ctx, "فتح التطبيق") { lock.unlockedByBiometric() } }
+    LaunchedEffect(Unit) { if (bioOn && lock.waitRemainingMs() == 0L) askBiometric(ctx, tr("فتح التطبيق")) { lock.unlockedByBiometric() } }
     LaunchedEffect(waitMs > 0) {
         while (lock.waitRemainingMs() > 0) { waitMs = lock.waitRemainingMs(); delay(500) }
         waitMs = 0
@@ -198,12 +200,12 @@ fun LockOverlay(lock: AppLock, shopName: String, onForgot: () -> Unit) {
 
     Cover {
         Logo(shopName)
-        Text(if (waitMs > 0) "محاولات خاطئة كثيرة" else "أدخل رمز القفل", color = HP.Muted)
+        Text(if (waitMs > 0) tr("محاولات خاطئة كثيرة") else tr("أدخل رمز القفل"), color = HP.Muted)
         PinDots(len, entered.length, error)
         Text(
             when {
-                waitMs > 0 -> "أعد المحاولة بعد ${(waitMs + 999) / 1000} ثانية"
-                error -> "رمز خاطئ" + if (lock.failures in 1..4) " — بقيت ${5 - lock.failures} محاولات" else ""
+                waitMs > 0 -> tr("أعد المحاولة بعد {0} ثانية", (waitMs + 999) / 1000)
+                error -> tr("رمز خاطئ") + if (lock.failures in 1..4) tr(" — بقيت {0} محاولات", 5 - lock.failures) else ""
                 else -> " "
             },
             color = HP.Danger, fontSize = 13.sp,
@@ -224,17 +226,17 @@ fun LockOverlay(lock: AppLock, shopName: String, onForgot: () -> Unit) {
                 }
             },
             onBack = { entered = entered.dropLast(1); error = false },
-            onBio = if (bioOn) { { askBiometric(ctx, "فتح التطبيق") { lock.unlockedByBiometric() } } } else null,
+            onBio = if (bioOn) { { askBiometric(ctx, tr("فتح التطبيق")) { lock.unlockedByBiometric() } } } else null,
         )
-        TextButton(onClick = { askForgot = true }) { Text("نسيت الرمز؟") }
+        TextButton(onClick = { askForgot = true }) { Text(tr("نسيت الرمز؟")) }
     }
 
     if (askForgot) AlertDialog(
         onDismissRequest = { askForgot = false },
-        title = { Text("نسيت الرمز؟") },
-        text = { Text("سيتم الخروج من الحساب. سجّل الدخول من جديد بالبريد وكلمة المرور، ثم أنشئ رمزًا جديدًا.") },
-        confirmButton = { TextButton(onClick = { askForgot = false; onForgot() }) { Text("خروج", color = HP.Danger) } },
-        dismissButton = { TextButton(onClick = { askForgot = false }) { Text("إلغاء") } },
+        title = { Text(tr("نسيت الرمز؟")) },
+        text = { Text(tr("سيتم الخروج من الحساب. سجّل الدخول من جديد بالبريد وكلمة المرور، ثم أنشئ رمزًا جديدًا.")) },
+        confirmButton = { TextButton(onClick = { askForgot = false; onForgot() }) { Text(tr("خروج"), color = HP.Danger) } },
+        dismissButton = { TextButton(onClick = { askForgot = false }) { Text(tr("إلغاء")) } },
     )
 }
 
@@ -256,14 +258,14 @@ fun PinSetup(lock: AppLock, shopName: String, mandatory: Boolean, onDone: () -> 
         Cover {
             Logo(shopName)
             Icon(Icons.Filled.Fingerprint, null, tint = HP.Primary, modifier = Modifier.size(56.dp))
-            Text("الفتح ببصمة الإصبع", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            Text("تم حفظ الرمز. هل تريد فتح التطبيق ببصمة الإصبع أيضًا؟ يبقى الرمز متاحًا دائمًا.",
+            Text(tr("الفتح ببصمة الإصبع"), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text(tr("تم حفظ الرمز. هل تريد فتح التطبيق ببصمة الإصبع أيضًا؟ يبقى الرمز متاحًا دائمًا."),
                 color = HP.Muted, fontSize = 13.sp, textAlign = TextAlign.Center)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(onClick = { lock.biometric = false; askBio = false; onDone() }) { Text("لاحقًا") }
+                TextButton(onClick = { lock.biometric = false; askBio = false; onDone() }) { Text(tr("لاحقًا")) }
                 TextButton(onClick = {
-                    askBiometric(ctx, "تأكيد البصمة") { lock.biometric = true; askBio = false; toast(ctx, "تم تفعيل البصمة"); onDone() }
-                }) { Text("تفعيل", fontWeight = FontWeight.Bold) }
+                    askBiometric(ctx, tr("تأكيد البصمة")) { lock.biometric = true; askBio = false; toast(ctx, tr("تم تفعيل البصمة")); onDone() }
+                }) { Text(tr("تفعيل"), fontWeight = FontWeight.Bold) }
             }
         }
         return
@@ -271,8 +273,8 @@ fun PinSetup(lock: AppLock, shopName: String, mandatory: Boolean, onDone: () -> 
 
     Cover(onBack = if (mandatory) null else onCancel) {
         Logo(shopName)
-        Text(if (first == null) "أنشئ رمز القفل" else "أعد كتابة الرمز للتأكيد", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-        Text("من 4 إلى 6 أرقام. يُطلب عند فتح التطبيق على هذا الهاتف.", color = HP.Muted, fontSize = 13.sp, textAlign = TextAlign.Center)
+        Text(if (first == null) tr("أنشئ رمز القفل") else tr("أعد كتابة الرمز للتأكيد"), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Text(tr("من 4 إلى 6 أرقام. يُطلب عند فتح التطبيق على هذا الهاتف."), color = HP.Muted, fontSize = 13.sp, textAlign = TextAlign.Center)
         PinDots(first?.length ?: 6, entered.length, msg != null)
         Text(msg ?: " ", color = HP.Danger, fontSize = 13.sp)
         PinPad(
@@ -286,7 +288,7 @@ fun PinSetup(lock: AppLock, shopName: String, mandatory: Boolean, onDone: () -> 
                         lock.setPin(f)
                         if (biometricAvailable(ctx)) askBio = true else onDone()
                     } else {
-                        msg = "الرمزان غير متطابقين، أعد المحاولة"
+                        msg = tr("الرمزان غير متطابقين، أعد المحاولة")
                         first = null
                     }
                     entered = ""
@@ -296,11 +298,11 @@ fun PinSetup(lock: AppLock, shopName: String, mandatory: Boolean, onDone: () -> 
             onBio = null,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (!mandatory) TextButton(onClick = onCancel) { Text("إلغاء") }
+            if (!mandatory) TextButton(onClick = onCancel) { Text(tr("إلغاء")) }
             if (first == null) TextButton(
                 enabled = entered.length >= 4,
                 onClick = { first = entered; entered = "" },
-            ) { Text("التالي", fontWeight = FontWeight.Bold) }
+            ) { Text(tr("التالي"), fontWeight = FontWeight.Bold) }
         }
     }
 
@@ -308,7 +310,7 @@ fun PinSetup(lock: AppLock, shopName: String, mandatory: Boolean, onDone: () -> 
 
 // ---------- Settings ----------
 
-private val TIMEOUTS = listOf(0 to "فورًا", 60 to "دقيقة", 300 to "5 دقائق", 900 to "15 دقيقة")
+private val TIMEOUTS get() = listOf(0 to tr("فورًا"), 60 to tr("دقيقة"), 300 to tr("5 دقائق"), 900 to tr("15 دقيقة"))
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -323,9 +325,9 @@ fun SecuritySettings(lock: AppLock, shopName: String, onClose: () -> Unit) {
     when (step) {
         "verify" -> Cover(onBack = { step = "menu"; entered = "" }) {
             Logo(shopName)
-            Text("أدخل الرمز الحالي", fontWeight = FontWeight.Bold)
+            Text(tr("أدخل الرمز الحالي"), fontWeight = FontWeight.Bold)
             PinDots(lock.pinLength.coerceIn(4, 6), entered.length, err)
-            Text(if (lock.waitRemainingMs() > 0) "انتظر قليلًا ثم أعد المحاولة" else if (err) "رمز خاطئ" else " ", color = HP.Danger, fontSize = 13.sp)
+            Text(if (lock.waitRemainingMs() > 0) tr("انتظر قليلًا ثم أعد المحاولة") else if (err) tr("رمز خاطئ") else " ", color = HP.Danger, fontSize = 13.sp)
             PinPad(
                 enabled = lock.waitRemainingMs() == 0L,
                 onDigit = { d ->
@@ -339,33 +341,49 @@ fun SecuritySettings(lock: AppLock, shopName: String, onClose: () -> Unit) {
                 onBack = { entered = entered.dropLast(1) },
                 onBio = null,
             )
-            TextButton(onClick = { step = "menu"; entered = "" }) { Text("إلغاء") }
+            TextButton(onClick = { step = "menu"; entered = "" }) { Text(tr("إلغاء")) }
         }
         "newpin" -> PinSetup(lock, shopName, mandatory = false, onDone = {
             bio = lock.biometric
             step = "menu"
-            toast(ctx, "تم تغيير الرمز")
+            toast(ctx, tr("تم تغيير الرمز"))
         }, onCancel = { step = "menu" })
         else -> AlertDialog(
             onDismissRequest = onClose,
-            title = { Text("الأمان") },
+            title = { Text(tr("الإعدادات")) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(onClick = { step = "verify" }) { Text("تغيير رمز القفل") }
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(tr("المظهر"), fontWeight = FontWeight.SemiBold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("auto" to tr("تلقائي"), "light" to tr("فاتح"), "dark" to tr("داكن")).forEach { (v, label) ->
+                            FilterChip(selected = UiPrefs.theme == v, onClick = { UiPrefs.setAppearance(v) }, label = { Text(label) })
+                        }
+                    }
+                    HorizontalDivider()
+                    Text(tr("اللغة"), fontWeight = FontWeight.SemiBold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // Each language is written in itself so it can be found whatever the current one.
+                        listOf("ar" to "العربية", "fr" to "Français", "en" to "English").forEach { (v, label) ->
+                            FilterChip(selected = UiPrefs.lang == v, onClick = { UiPrefs.setLanguage(v) }, label = { Text(label) })
+                        }
+                    }
+                    HorizontalDivider()
+                    Text(tr("الأمان"), fontWeight = FontWeight.SemiBold)
+                    TextButton(onClick = { step = "verify" }) { Text(tr("تغيير رمز القفل")) }
                     HorizontalDivider()
                     if (biometricAvailable(ctx)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("الفتح ببصمة الإصبع", Modifier.weight(1f))
+                            Text(tr("الفتح ببصمة الإصبع"), Modifier.weight(1f))
                             Switch(checked = bio, onCheckedChange = { on ->
-                                if (on) askBiometric(ctx, "تأكيد البصمة") { lock.biometric = true; bio = true }
+                                if (on) askBiometric(ctx, tr("تأكيد البصمة")) { lock.biometric = true; bio = true }
                                 else { lock.biometric = false; bio = false }
                             })
                         }
                     } else {
-                        Text("بصمة الإصبع غير متاحة على هذا الهاتف (أو لم تُسجَّل بصمة في إعداداته).", color = HP.Muted, fontSize = 12.sp)
+                        Text(tr("بصمة الإصبع غير متاحة على هذا الهاتف (أو لم تُسجَّل بصمة في إعداداته)."), color = HP.Muted, fontSize = 12.sp)
                     }
                     HorizontalDivider()
-                    Text("القفل بعد الخروج من التطبيق", fontWeight = FontWeight.SemiBold)
+                    Text(tr("القفل بعد الخروج من التطبيق"), fontWeight = FontWeight.SemiBold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TIMEOUTS.forEach { (sec, label) ->
                             FilterChip(
@@ -377,7 +395,7 @@ fun SecuritySettings(lock: AppLock, shopName: String, onClose: () -> Unit) {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = onClose) { Text("إغلاق") } },
+            confirmButton = { TextButton(onClick = onClose) { Text(tr("إغلاق")) } },
         )
     }
 }

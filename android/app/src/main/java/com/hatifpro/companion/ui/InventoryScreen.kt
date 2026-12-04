@@ -58,22 +58,22 @@ fun InventoryScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
         q = code
         val list = (l.state as? Load.Ok)?.value.orEmpty()
         val hit = list.firstOrNull { it.barcode == code || it.sku == code }
-        if (hit != null) selected = hit else toast(ctx, "لا يوجد منتج بهذا الباركود")
+        if (hit != null) selected = hit else toast(ctx, tr("لا يوجد منتج بهذا الباركود"))
     }
 
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(
             q, { q = it }, singleLine = true,
-            placeholder = { Text("بحث بالاسم، الموديل أو الباركود") },
+            placeholder = { Text(tr("بحث بالاسم، الموديل أو الباركود")) },
             leadingIcon = { Icon(Icons.Filled.Search, null) },
             trailingIcon = {
                 Row {
-                    if (q.isNotEmpty()) IconButton(onClick = { q = "" }) { Icon(Icons.Filled.Clear, "مسح") }
+                    if (q.isNotEmpty()) IconButton(onClick = { q = "" }) { Icon(Icons.Filled.Clear, tr("مسح")) }
                     IconButton(onClick = {
                         scanner.launch(
-                            ScanOptions().setPrompt("وجّه الكاميرا نحو الباركود").setBeepEnabled(true).setOrientationLocked(true)
+                            ScanOptions().setPrompt(tr("وجّه الكاميرا نحو الباركود")).setBeepEnabled(true).setOrientationLocked(true)
                         )
-                    }) { Icon(Icons.Filled.QrCodeScanner, "مسح الباركود", tint = HP.Primary) }
+                    }) { Icon(Icons.Filled.QrCodeScanner, tr("مسح الباركود"), tint = HP.Primary) }
                 }
             },
             modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp),
@@ -82,8 +82,8 @@ fun InventoryScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
             Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FilterChip(selected = !lowOnly, onClick = { lowOnly = false }, label = { Text("كل المنتجات") })
-            FilterChip(selected = lowOnly, onClick = { lowOnly = true }, label = { Text("تحت الحد الأدنى") })
+            FilterChip(selected = !lowOnly, onClick = { lowOnly = false }, label = { Text(tr("كل المنتجات")) })
+            FilterChip(selected = lowOnly, onClick = { lowOnly = true }, label = { Text(tr("تحت الحد الأدنى")) })
         }
         LoadView(l) { all ->
             val needle = q.trim().lowercase()
@@ -100,11 +100,11 @@ fun InventoryScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
                 ) {
                     item {
                         Text(
-                            "${shown.size} منتج  •  قيمة المخزون (بسعر الشراء): ${money(value, shop.currency)}",
+                            tr("{0} منتج  •  قيمة المخزون (بسعر الشراء): {1}", shown.size, money(value, shop.currency)),
                             color = HP.Muted, fontSize = 12.sp,
                         )
                     }
-                    if (shown.isEmpty()) item { EmptyState("لا توجد نتائج") }
+                    if (shown.isEmpty()) item { EmptyState(tr("لا توجد نتائج")) }
                     items(shown, key = { it.id }) { p -> ProductRow(p, shop.currency) { selected = p } }
                 }
             }
@@ -117,21 +117,21 @@ fun InventoryScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
             title = { Text(p.name) },
             text = {
                 Column {
-                    KV("الكمية", if (p.isService) "خدمة (بدون مخزون)" else qty(p.qty))
-                    if (!p.isService) KV("الحد الأدنى", qty(p.minQty))
-                    KV("سعر البيع", money(p.price, shop.currency))
-                    if (p.price2 > 0) KV("سعر الجملة", money(p.price2, shop.currency))
-                    KV("سعر الشراء", money(p.cost, shop.currency))
-                    KV("الربح للقطعة", money(p.price - p.cost, shop.currency))
-                    KV("الصنف", p.category)
-                    KV("العلامة", p.brand)
-                    KV("الموديل", p.model)
-                    KV("الباركود", p.barcode, ltr = true)
-                    KV("المرجع", p.sku, ltr = true)
-                    KV("مكان التخزين", p.location)
+                    KV(tr("الكمية"), if (p.isService) tr("خدمة (بدون مخزون)") else qty(p.qty))
+                    if (!p.isService) KV(tr("الحد الأدنى"), qty(p.minQty))
+                    KV(tr("سعر البيع"), money(p.price, shop.currency))
+                    if (p.price2 > 0) KV(tr("سعر الجملة"), money(p.price2, shop.currency))
+                    KV(tr("سعر الشراء"), money(p.cost, shop.currency))
+                    KV(tr("الربح للقطعة"), money(p.price - p.cost, shop.currency))
+                    KV(tr("الصنف"), p.category)
+                    KV(tr("العلامة"), p.brand)
+                    KV(tr("الموديل"), p.model)
+                    KV(tr("الباركود"), p.barcode, ltr = true)
+                    KV(tr("المرجع"), p.sku, ltr = true)
+                    KV(tr("مكان التخزين"), p.location)
                 }
             },
-            confirmButton = { TextButton(onClick = { selected = null }) { Text("إغلاق") } },
+            confirmButton = { TextButton(onClick = { selected = null }) { Text(tr("إغلاق")) } },
         )
     }
 }
@@ -149,9 +149,9 @@ private fun ProductRow(p: Product, cur: String, onClick: () -> Unit) {
                 Text(money(p.price, cur), fontSize = 13.sp, color = HP.Primary, fontWeight = FontWeight.SemiBold)
             }
             when {
-                p.isService -> Pill("خدمة", HP.Primary50, HP.Primary)
-                p.qty <= 0 -> Pill("نفد", HP.Danger50, HP.Danger)
-                p.low -> Pill("${qty(p.qty)} متبقٍ", HP.Warning50, HP.Warning)
+                p.isService -> Pill(tr("خدمة"), HP.Primary50, HP.Primary)
+                p.qty <= 0 -> Pill(tr("نفد"), HP.Danger50, HP.Danger)
+                p.low -> Pill(tr("{0} متبقٍ", qty(p.qty)), HP.Warning50, HP.Warning)
                 else -> Pill(qty(p.qty), HP.Success50, HP.Success)
             }
         }

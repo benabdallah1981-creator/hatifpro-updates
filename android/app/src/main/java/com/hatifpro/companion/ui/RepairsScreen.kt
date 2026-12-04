@@ -87,7 +87,7 @@ fun RepairsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(
             q, { q = it }, singleLine = true,
-            placeholder = { Text("بحث: رقم الوصل، الزبون، الجهاز، IMEI") },
+            placeholder = { Text(tr("بحث: رقم الوصل، الزبون، الجهاز، IMEI")) },
             leadingIcon = { Icon(Icons.Filled.Search, null) },
             modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp),
         )
@@ -95,7 +95,7 @@ fun RepairsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
             Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            listOf("open" to "غير المسلّمة", "ready" to "جاهزة", "all" to "الكل").forEach { (k, t) ->
+            listOf("open" to tr("غير المسلّمة"), "ready" to tr("جاهزة"), "all" to tr("الكل")).forEach { (k, t) ->
                 FilterChip(selected = filter == k, onClick = { filter = k }, label = { Text(t) })
             }
         }
@@ -112,7 +112,7 @@ fun RepairsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
                     contentPadding = PaddingValues(12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    if (shown.isEmpty()) item { EmptyState("لا توجد صيانات") }
+                    if (shown.isEmpty()) item { EmptyState(tr("لا توجد صيانات")) }
                     items(shown, key = { it.id }) { r ->
                         RepairRow(r, r.customerId?.let { data.customers[it] }, shop.currency) { openId = r.id }
                     }
@@ -158,7 +158,7 @@ private fun RepairDetail(
 
     val l = rememberLoad(id, onAuthLost = onAuthLost) {
         coroutineScope {
-            val r = async { repo.repair(id) ?: throw IllegalStateException("الصيانة غير موجودة") }
+            val r = async { repo.repair(id) ?: throw IllegalStateException(tr("الصيانة غير موجودة")) }
             val p = async { repo.repairParts(id) }
             val d = async { repo.repairDeposits(id) }
             val parts = p.await()
@@ -168,8 +168,8 @@ private fun RepairDetail(
 
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
-            IconButton(onClick = { onClose(changed) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "رجوع") }
-            Text("تفاصيل الصيانة", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            IconButton(onClick = { onClose(changed) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("رجوع")) }
+            Text(tr("تفاصيل الصيانة"), fontWeight = FontWeight.Bold, fontSize = 17.sp)
         }
         LoadView(l) { data ->
             val r = data.r
@@ -182,51 +182,51 @@ private fun RepairDetail(
                 Card {
                     Column {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("وصل رقم #${r.number}", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                            Text(tr("وصل رقم #{0}", r.number), fontWeight = FontWeight.Bold, fontSize = 17.sp)
                             val (bg, fg) = statusColors(r.status)
                             Pill(STATUS_LABEL[r.status] ?: r.status, bg, fg)
                         }
                         Spacer(Modifier.height(8.dp))
-                        KV("الجهاز", r.device)
-                        KV("IMEI / الرقم التسلسلي", r.imei, ltr = true)
-                        KV("العطل المُبلَّغ", r.issue)
-                        KV("حالة الجهاز", r.condition)
-                        KV("الملحقات", r.accessories)
-                        KV("رمز القفل", r.passcode, ltr = true)
-                        KV("الفني", r.technician)
-                        KV("ملاحظات", r.notes)
-                        KV("تاريخ الاستلام", r.createdAt.take(10), ltr = true)
-                        if (r.warrantyDays > 0) KV("الضمان", "${r.warrantyDays} يوم")
+                        KV(tr("الجهاز"), r.device)
+                        KV(tr("IMEI / الرقم التسلسلي"), r.imei, ltr = true)
+                        KV(tr("العطل المُبلَّغ"), r.issue)
+                        KV(tr("حالة الجهاز"), r.condition)
+                        KV(tr("الملحقات"), r.accessories)
+                        KV(tr("رمز القفل"), r.passcode, ltr = true)
+                        KV(tr("الفني"), r.technician)
+                        KV(tr("ملاحظات"), r.notes)
+                        KV(tr("تاريخ الاستلام"), r.createdAt.take(10), ltr = true)
+                        if (r.warrantyDays > 0) KV(tr("الضمان"), tr("{0} يوم", r.warrantyDays))
                     }
                 }
                 Card {
                     Column {
-                        KV("التكلفة التقديرية", money(r.estimatedCost, shop.currency))
-                        if (data.parts > 0) KV("القطع المستعملة", money(data.parts, shop.currency))
+                        KV(tr("التكلفة التقديرية"), money(r.estimatedCost, shop.currency))
+                        if (data.parts > 0) KV(tr("القطع المستعملة"), money(data.parts, shop.currency))
                         data.partsList.forEach { KV("• ${it.name}", "${qty(it.qty)} × ${money(it.unitPrice, shop.currency)}") }
-                        KV("العربون المدفوع", money(data.deposits, shop.currency))
-                        if (r.status == "delivered") KV("التكلفة النهائية", money(r.finalCost, shop.currency))
+                        KV(tr("العربون المدفوع"), money(data.deposits, shop.currency))
+                        if (r.status == "delivered") KV(tr("التكلفة النهائية"), money(r.finalCost, shop.currency))
                     }
                 }
                 if (c != null) Card {
                     Column {
-                        KV("الزبون", c.name)
-                        KV("الهاتف", c.phone, ltr = true)
+                        KV(tr("الزبون"), c.name)
+                        KV(tr("الهاتف"), c.phone, ltr = true)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
                             OutlinedButton(onClick = { dial(ctx, c.phone) }) {
-                                Icon(Icons.Filled.Call, null); Spacer(Modifier.width(6.dp)); Text("اتصال")
+                                Icon(Icons.Filled.Call, null); Spacer(Modifier.width(6.dp)); Text(tr("اتصال"))
                             }
                             Button(
                                 onClick = { openWhatsApp(ctx, c.phone, readyMessage(r, c, shop)) },
                                 colors = ButtonDefaults.buttonColors(containerColor = HP.Success),
-                            ) { Text("واتساب: الجهاز جاهز") }
+                            ) { Text(tr("واتساب: الجهاز جاهز")) }
                         }
                     }
                 }
 
                 val closed = r.status == "delivered" || r.status == "cancelled"
                 if (!closed) {
-                    Text("تغيير الحالة", fontWeight = FontWeight.Bold, color = HP.Muted)
+                    Text(tr("تغيير الحالة"), fontWeight = FontWeight.Bold, color = HP.Muted)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         REPAIR_STATUSES.filter { it != "delivered" }.forEach { st ->
                             FilterChip(
@@ -238,7 +238,7 @@ private fun RepairDetail(
                                         try {
                                             repo.setRepairStatus(r, st)
                                             changed = true
-                                            toast(ctx, "تم: ${STATUS_LABEL[st]}")
+                                            toast(ctx, tr("تم: {0}", STATUS_LABEL[st]))
                                             l.reload()
                                             if (st == "ready" && c != null && waPhone(c.phone).isNotEmpty()) {
                                                 openWhatsApp(ctx, c.phone, readyMessage(r, c, shop))
@@ -256,7 +256,7 @@ private fun RepairDetail(
                     Button(
                         onClick = { deliver = true }, enabled = !busy,
                         modifier = Modifier.fillMaxWidth().height(50.dp),
-                    ) { Text("تسليم الجهاز للزبون") }
+                    ) { Text(tr("تسليم الجهاز للزبون")) }
                 }
                 Spacer(Modifier.height(20.dp))
             }
@@ -271,7 +271,7 @@ private fun RepairDetail(
                     try {
                         repo.deliverRepair(r.id, final, paid, method)
                         changed = true
-                        toast(ctx, "تم تسليم الجهاز")
+                        toast(ctx, tr("تم تسليم الجهاز"))
                         l.reload()
                     } catch (e: Exception) {
                         toast(ctx, errorText(e))
@@ -295,26 +295,26 @@ private fun DeliverDialog(
     var method by remember { mutableStateOf("cash") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("تسليم الجهاز") },
+        title = { Text(tr("تسليم الجهاز")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     final, { final = it; paid = numInput(((it.replace(',', '.').toDoubleOrNull() ?: 0.0) - deposits).coerceAtLeast(0.0)) },
-                    label = { Text("التكلفة النهائية") }, singleLine = true,
+                    label = { Text(tr("التكلفة النهائية")) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
-                KV("العربون المدفوع", money(deposits, cur))
-                KV("المبلغ المستحق", money(due, cur))
+                KV(tr("العربون المدفوع"), money(deposits, cur))
+                KV(tr("المبلغ المستحق"), money(due, cur))
                 OutlinedTextField(
-                    paid, { paid = it }, label = { Text("المدفوع الآن") }, singleLine = true,
+                    paid, { paid = it }, label = { Text(tr("المدفوع الآن")) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("cash" to "نقدًا", "ccp" to "CCP / بريدي موب", "card" to "بطاقة", "transfer" to "تحويل بنكي").forEach { (k, t) ->
+                    listOf("cash" to tr("نقدًا"), "ccp" to tr("CCP / بريدي موب"), "card" to tr("بطاقة"), "transfer" to tr("تحويل بنكي")).forEach { (k, t) ->
                         FilterChip(selected = method == k, onClick = { method = k }, label = { Text(t) })
                     }
                 }
-                Text("الباقي غير المدفوع يُسجَّل دَينًا على الزبون.", fontSize = 12.sp, color = HP.Muted)
+                Text(tr("الباقي غير المدفوع يُسجَّل دَينًا على الزبون."), fontSize = 12.sp, color = HP.Muted)
             }
         },
         confirmButton = {
@@ -324,9 +324,9 @@ private fun DeliverDialog(
                     paid.replace(',', '.').toDoubleOrNull() ?: 0.0,
                     method,
                 )
-            }) { Text("تأكيد التسليم") }
+            }) { Text(tr("تأكيد التسليم")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("إلغاء")) } },
     )
 }
 
