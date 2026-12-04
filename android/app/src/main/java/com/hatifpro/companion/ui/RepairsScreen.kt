@@ -236,10 +236,16 @@ private fun RepairDetail(
                                     busy = true
                                     scope.launch {
                                         try {
-                                            repo.setRepairStatus(r, st)
+                                            val other = repo.setRepairStatus(r, st)
                                             changed = true
-                                            toast(ctx, tr("تم: {0}", STATUS_LABEL[st]))
                                             l.reload()
+                                            if (other != null) {
+                                                // Changed on another device: show the new state, do not overwrite it.
+                                                toast(ctx, tr("تغيّرت حالة هذا الجهاز من جهاز آخر إلى «{0}». لم يُحفظ تغييرك.", STATUS_LABEL[other] ?: other))
+                                                busy = false
+                                                return@launch
+                                            }
+                                            toast(ctx, tr("تم: {0}", STATUS_LABEL[st]))
                                             if (st == "ready" && c != null && waPhone(c.phone).isNotEmpty()) {
                                                 openWhatsApp(ctx, c.phone, readyMessage(r, c, shop))
                                             }

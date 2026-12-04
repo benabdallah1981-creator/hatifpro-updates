@@ -353,6 +353,47 @@ private fun CheckoutDialog(
     val limit = customer?.creditLimit ?: 0.0
     val overLimit = customer != null && limit > 0 && after > limit && after > balance
 
+    var changes by remember { mutableStateOf<List<CartChange>?>(null) }
+
+    /** Sends the sale as the cart is now (called after the check, or when the user keeps the cart prices). */
+    suspend fun submit() {
+        busy = true
+        val c = customer
+        val lines = pos.lines.toList()
+        try {
+            val res = repo.createSale(c?.id, disc, minOf(paid, total), method, lines)
+            val extra = if (c != null) (paid - total).coerceAtLeast(0.0) else 0.0
+            if (c != null && extra > 0.009) {
+                try { repo.extraPayment(c.id, extra, method, res) } catch (e: Exception) {
+                    toast(ctx, tr("تم البيع، لكن لم تُسجَّل دفعة الدين السابق: {0}", errorText(e)))
+                }
+            }
+            onDone(res.number)
+        } catch (e: Exception) {
+            err = errorText(e)
+        }
+        busy = false
+    }
+
+    changes?.let { list ->
+        AlertDialog(
+            onDismissRequest = { changes = null },
+            title = { Text(tr("تغيّرت بعض المنتجات")) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(tr("تم تعديلها من جهاز آخر منذ وضعها في السلة:"), color = HP.Muted, fontSize = 13.sp)
+                    list.forEach { ch -> Text("• " + ch.message(cur), fontSize = 14.sp) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { applyChanges(pos, list); changes = null }) { Text(tr("تحديث السلة"), fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { changes = null; scope.launch { submit() } }) { Text(tr("البيع بأسعار السلة")) }
+            },
+        )
+    }
+
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(tr("إتمام البيع")) },
@@ -442,22 +483,15 @@ private fun CheckoutDialog(
                         if (!limitAck) { limitAck = true; err = tr("اضغط مرة أخرى للمتابعة رغم تجاوز السقف."); return@TextButton }
                     }
                     busy = true
-                    val c = customer
-                    val lines = pos.lines.toList()
                     scope.launch {
-                        try {
-                            val res = repo.createSale(c?.id, disc, minOf(paid, total), method, lines)
-                            val extra = if (c != null) (paid - total).coerceAtLeast(0.0) else 0.0
-                            if (c != null && extra > 0.009) {
-                                try { repo.extraPayment(c.id, extra, method, res) } catch (e: Exception) {
-                                    toast(ctx, tr("تم البيع، لكن لم تُسجَّل دفعة الدين السابق: {0}", errorText(e)))
-                                }
-                            }
-                            onDone(res.number)
+                        // Check the cart against the current prices/stock (they may have changed on the desktop).
+                        val found = try {
+                            checkCart(repo, pos)
                         } catch (e: Exception) {
-                            err = errorText(e)
+                            err = errorText(e); busy = false; return@launch
                         }
-                        busy = false
+                        if (found.isNotEmpty()) { changes = found; busy = false; return@launch }
+                        submit()
                     }
                 },
             ) {
@@ -467,4 +501,52 @@ private fun CheckoutDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(tr("إلغاء")) } },
     )
+}
+
+/** One difference between the cart and the product as it is now in the database. */
+private class CartChange(val line: CartLine, val now: Product?, val removed: Boolean) {
+    fun message(cur: String): String {
+        val name = line.product.name
+        val n = now
+        return when {
+            removed || n == null -> tr("«{0}» لم يعد موجودًا في المخزون", name)
+            n.price != line.product.price || n.price2 != line.product.price2 -> {
+                val old = if (n.price != line.product.price) line.product.price else line.product.price2
+                val new = if (n.price != line.product.price) n.price else n.price2
+                tr("سعر «{0}» تغيّر من {1} إلى {2}", name, money(old, cur), money(new, cur))
+            }
+            else -> tr("«{0}»: المتوفر الآن {1} فقط", name, qty(n.qty))
+        }
+    }
+}
+
+private suspend fun checkCart(repo: Repo, pos: PosState): List<CartChange> {
+    val lines = pos.lines.toList()
+    val now = repo.productsByIds(lines.map { it.product.id })
+    return lines.mapNotNull { l ->
+        val cur = now[l.product.id]
+        val p = cur?.first
+        when {
+            cur == null || cur.second -> CartChange(l, p, removed = true)
+            p!!.price != l.product.price || p.price2 != l.product.price2 -> CartChange(l, p, removed = false)
+            !p.isService && p.qty < l.qty -> CartChange(l, p, removed = false)
+            else -> null
+        }
+    }
+}
+
+/**
+ * Brings the cart up to date: new product data, and the new price unless the seller had typed
+ * a price by hand. Removed products are taken out; quantities are left for the seller to adjust.
+ */
+private fun applyChanges(pos: PosState, list: List<CartChange>) {
+    list.forEach { ch ->
+        val i = pos.lines.indexOfFirst { it.product.id == ch.line.product.id }
+        if (i < 0) return@forEach
+        val l = pos.lines[i]
+        val n = ch.now
+        if (ch.removed || n == null) { pos.lines.removeAt(i); return@forEach }
+        val typedByHand = l.unitPrice != pos.priceOf(l.product)
+        pos.lines[i] = l.copy(product = n, unitPrice = if (typedByHand) l.unitPrice else pos.priceOf(n))
+    }
 }

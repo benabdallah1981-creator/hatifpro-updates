@@ -310,6 +310,10 @@ fun PinSetup(lock: AppLock, shopName: String, mandatory: Boolean, onDone: () -> 
 
 // ---------- Settings ----------
 
+private fun appVersion(ctx: Context): String = try {
+    ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "?"
+} catch (_: Exception) { "?" }
+
 private val TIMEOUTS get() = listOf(0 to tr("فورًا"), 60 to tr("دقيقة"), 300 to tr("5 دقائق"), 900 to tr("15 دقيقة"))
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -393,6 +397,8 @@ fun SecuritySettings(lock: AppLock, shopName: String, onClose: () -> Unit) {
                             )
                         }
                     }
+                    HorizontalDivider()
+                    Text(tr("الإصدار {0}", appVersion(ctx)), color = HP.Muted, fontSize = 12.sp)
                 }
             },
             confirmButton = { TextButton(onClick = onClose) { Text(tr("إغلاق")) } },

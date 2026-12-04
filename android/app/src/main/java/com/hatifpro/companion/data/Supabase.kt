@@ -30,7 +30,30 @@ class Supabase(context: Context) {
     val email: String get() = prefs.getString("email", "") ?: ""
     val userId: String get() = prefs.getString("uid", "") ?: ""
     val isConfigured: Boolean get() = baseUrl.isNotBlank() && apiKey.isNotBlank()
-    val isSignedIn: Boolean get() = !prefs.getString("refresh", null).isNullOrBlank()
+    val isSignedIn: Boolean get() = !secret("refresh").isNullOrBlank()
+
+    init { migratePlainTokens() }
+
+    // Session tokens are stored encrypted (SecureBox); "s_" keys hold the sealed values.
+    private fun secret(name: String): String? = prefs.getString("s_$name", null)?.let { SecureBox.open(it) }
+
+    /** Older versions kept the tokens in plain text: seal them once, then drop the plain copies. */
+    private fun migratePlainTokens() {
+        val access = prefs.getString("access", null)
+        val refresh = prefs.getString("refresh", null)
+        if (access == null && refresh == null) return
+        val e = prefs.edit().remove("access").remove("refresh")
+        val sa = access?.let { SecureBox.seal(it) }
+        val sr = refresh?.let { SecureBox.seal(it) }
+        if (sr != null) {
+            sa?.let { e.putString("s_access", it) }
+            e.putString("s_refresh", sr)
+        } else {
+            // Cannot encrypt on this phone: sign in again rather than keep tokens in clear.
+            e.remove("exp").remove("uid")
+        }
+        e.commit()
+    }
 
     fun configure(url: String, key: String) {
         val clean = normalizeUrl(url)
@@ -48,14 +71,18 @@ class Supabase(context: Context) {
     }
 
     fun signOut() {
-        prefs.edit().remove("access").remove("refresh").remove("exp").remove("uid").apply()
+        prefs.edit().remove("access").remove("refresh").remove("s_access").remove("s_refresh")
+            .remove("exp").remove("uid").apply()
     }
 
     private fun saveSession(o: JSONObject, mail: String? = null) {
         val expiresIn = o.optLong("expires_in", 3600)
+        val sa = SecureBox.seal(o.getString("access_token"))
+        val sr = SecureBox.seal(o.getString("refresh_token"))
+        if (sa == null || sr == null) throw ApiException(0, "SECURE_STORAGE")
         val e = prefs.edit()
-            .putString("access", o.getString("access_token"))
-            .putString("refresh", o.getString("refresh_token"))
+            .putString("s_access", sa)
+            .putString("s_refresh", sr)
             .putLong("exp", System.currentTimeMillis() / 1000 + expiresIn)
         o.optJSONObject("user")?.optString("id")?.let { e.putString("uid", it) }
         if (mail != null) e.putString("email", mail)
@@ -66,9 +93,9 @@ class Supabase(context: Context) {
         refreshLock.withLock {
             val now = System.currentTimeMillis() / 1000
             val exp = prefs.getLong("exp", 0)
-            val current = prefs.getString("access", null)
+            val current = secret("access")
             if (!force && current != null && exp - 60 > now) return current
-            val refresh = prefs.getString("refresh", null)
+            val refresh = secret("refresh")
                 ?: throw ApiException(401, "SESSION_EXPIRED")
             try {
                 val res = raw(
@@ -83,7 +110,7 @@ class Supabase(context: Context) {
                 }
                 throw e
             }
-            return prefs.getString("access", null)!!
+            return secret("access") ?: throw ApiException(401, "SESSION_EXPIRED")
         }
     }
 
@@ -155,6 +182,12 @@ class Supabase(context: Context) {
 
     suspend fun update(table: String, id: String, patch: JSONObject) {
         authed("PATCH", "/rest/v1/$table?id=eq.${enc(id)}", patch.toString(), prefer = "return=minimal")
+    }
+
+    /** PATCH only if [filter] still matches (e.g. "status=eq.ready"); returns how many rows changed. */
+    suspend fun updateIf(table: String, id: String, filter: String, patch: JSONObject): Int {
+        val res = authed("PATCH", "/rest/v1/$table?id=eq.${enc(id)}&$filter", patch.toString(), prefer = "return=representation")
+        return try { org.json.JSONArray(res).length() } catch (_: Exception) { 0 }
     }
 
     suspend fun insert(table: String, row: JSONObject) {

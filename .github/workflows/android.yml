@@ -49,7 +49,7 @@ jobs:
       - name: Version
         run: |
           V="${{ github.event.inputs.version }}"
-          [ -z "$V" ] && V="1.0.0-build${GITHUB_RUN_NUMBER}"
+          [ -z "$V" ] && V="1.0.${GITHUB_RUN_NUMBER}"
           echo "HP_VERSION_NAME=$V" >> "$GITHUB_ENV"
           echo "HP_VERSION_CODE=${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
 

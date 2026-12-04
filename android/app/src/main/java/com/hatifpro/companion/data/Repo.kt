@@ -67,8 +67,8 @@ data class Balance(val id: String, val name: String, val phone: String, val bala
 data class DaySales(val day: LocalDate, val total: Double)
 
 data class Dashboard(
-    val salesTotal: Double, val salesPaid: Double, val salesCount: Int, val salesProfit: Double,
-    val repairsIncome: Double, val expenses: Double,
+    val salesTotal: Double, val cashToday: Double, val salesCount: Int, val salesProfit: Double,
+    val repairsProfit: Double, val deliveredCount: Int, val usedProfit: Double, val expenses: Double,
     val openRepairs: Int, val readyRepairs: Int, val lowStock: Int, val customersDebt: Double,
     val week: List<DaySales>,
 )
@@ -246,6 +246,12 @@ class Repo(val sb: Supabase) {
     suspend fun products(): List<Product> =
         sb.select("products", "select=*&order=name.asc").filter { !it.optBoolean("archived", false) }.map { it.toProduct() }
 
+    /** Current state of the given products (archived ones included, so they can be reported). */
+    suspend fun productsByIds(ids: List<String>): Map<String, Pair<Product, Boolean>> =
+        ids.filter { it.isNotBlank() }.distinct().chunked(100).flatMap { chunk ->
+            sb.select("products", "select=*&id=in.(" + chunk.joinToString(",") + ")")
+        }.associate { it.s("id") to (it.toProduct() to it.optBoolean("archived", false)) }
+
     suspend fun dashboard(): Dashboard = coroutineScope {
         val today = LocalDate.now(zone)
         val from = Supabase.enc(startOf(today))
@@ -256,6 +262,11 @@ class Repo(val sb: Supabase) {
         val open = async { sb.select("repairs", "select=*&status=not.in.(delivered,cancelled)") }
         val prods = async { sb.select("products", "select=*") }
         val debts = async { sb.select("customer_balances", "select=*&balance=gt.0") }
+        val pays = async { sb.select("payments", "select=*&party_type=eq.customer&created_at=gte.$from") }
+        // Optional tables (the desktop also ignores them when missing).
+        val used = async {
+            runCatching { sb.select("used_phones", "select=*&status=eq.sold&sold_at=gte.$from") }.getOrDefault(emptyList())
+        }
 
         val allSales = sales.await()
         val todaySales = allSales.filter { dayOf(it.s("created_at")) == today }
@@ -266,13 +277,25 @@ class Repo(val sb: Supabase) {
         val itemProfit = items.sumOf { it.d("qty") * (it.d("unit_price") - it.d("unit_cost")) }
         val byDay = allSales.groupBy { dayOf(it.s("created_at")) }
         val openList = open.await()
+        val deliveredList = delivered.await()
+        val repIds = deliveredList.map { it.s("id") }.filter { it.isNotBlank() }
+        val partsCost = runCatching {
+            repIds.chunked(100).flatMap { chunk ->
+                sb.select("repair_parts", "select=*&repair_id=in.(" + chunk.joinToString(",") + ")")
+            }.sumOf { it.d("qty") * it.d("unit_cost") }
+        }.getOrDefault(0.0)
 
         Dashboard(
             salesTotal = todaySales.sumOf { it.d("total") },
-            salesPaid = todaySales.sumOf { it.d("paid") },
+            // Desktop "cash today": walk-in sales paid + every customer payment of the day (negative ones subtract).
+            cashToday = todaySales.filter { it.s("customer_id").isBlank() }.sumOf { it.d("paid") } +
+                pays.await().sumOf { it.d("amount") },
             salesCount = todaySales.size,
             salesProfit = itemProfit - todaySales.sumOf { it.d("discount") },
-            repairsIncome = delivered.await().sumOf { it.d("final_cost") },
+            // Desktop: repair profit = final price minus the cost of the parts used.
+            repairsProfit = deliveredList.sumOf { it.d("final_cost") } - partsCost,
+            deliveredCount = deliveredList.size,
+            usedProfit = used.await().sumOf { it.d("sold_price") - it.d("buy_price") },
             expenses = expenses.await().sumOf { it.d("amount") },
             openRepairs = openList.size,
             readyRepairs = openList.count { it.s("status") == "ready" },
@@ -310,10 +333,16 @@ class Repo(val sb: Supabase) {
         sb.select("payments", "select=*&ref_type=eq.repair&ref_id=eq.${Supabase.enc(id)}").sumOf { it.d("amount") }
 
     /** Same patch the desktop sends: status (+ ready_at the first time it becomes ready). */
-    suspend fun setRepairStatus(r: Repair, status: String) {
+    /**
+     * Changes the status only if it is still the one this phone showed. Returns null when saved,
+     * or the status found in the database when it was changed elsewhere in the meantime.
+     */
+    suspend fun setRepairStatus(r: Repair, status: String): String? {
         val p = JSONObject().put("status", status)
         if (status == "ready" && r.readyAt == null) p.put("ready_at", DateTimeFormatter.ISO_INSTANT.format(Instant.now()))
-        sb.update("repairs", r.id, p)
+        val n = sb.updateIf("repairs", r.id, "status=eq.${Supabase.enc(r.status)}", p)
+        if (n > 0) return null
+        return sb.single("repairs", "select=*&id=eq.${Supabase.enc(r.id)}")?.s("status") ?: ""
     }
 
     suspend fun deliverRepair(id: String, finalCost: Double, paid: Double, method: String) {

@@ -140,7 +140,7 @@ private fun open(ctx: Context, i: Intent) {
     try { ctx.startActivity(i) } catch (_: Exception) { toast(ctx, tr("لا يوجد تطبيق لفتح الرابط")) }
 }
 
-fun toast(ctx: Context, msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+fun toast(ctx: Context, msg: String) = Toast.makeText(ctx, msg, if (msg.length > 60) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
 
 /** Human Arabic message for API errors. */
 fun errorText(e: Throwable): String {
@@ -148,6 +148,7 @@ fun errorText(e: Throwable): String {
     return when {
         m == "NETWORK" -> tr("تعذّر الاتصال بالخادم. تحقق من الإنترنت.")
         m == "SESSION_EXPIRED" -> tr("انتهت الجلسة، أعد تسجيل الدخول.")
+        m == "SECURE_STORAGE" -> tr("تعذّر حفظ بيانات الدخول بأمان على هذا الهاتف.")
         m.contains("Invalid login", true) -> tr("البريد الإلكتروني أو كلمة المرور غير صحيحة.")
         m.contains("Email not confirmed", true) -> tr("لم يتم تأكيد البريد الإلكتروني بعد.")
         m.contains("Invalid API key", true) || m.contains("No API key", true) -> tr("مفتاح Supabase غير صحيح.")

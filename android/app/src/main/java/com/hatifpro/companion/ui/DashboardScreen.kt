@@ -53,11 +53,13 @@ private fun DashboardBody(d: Dashboard, cur: String, goTab: (Int) -> Unit) {
         Text(tr("اليوم"), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = HP.Muted)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Stat(tr("المبيعات"), money(d.salesTotal, cur), tr("{0} فاتورة", d.salesCount), HP.Primary, Modifier.weight(1f))
-            Stat(tr("ربح المبيعات"), money(d.salesProfit, cur), tr("المقبوض {0}", money(d.salesPaid, cur)), HP.Success, Modifier.weight(1f))
+            Stat(tr("ربح المبيعات"), money(d.salesProfit, cur), tr("الصندوق اليوم {0}", money(d.cashToday, cur)), HP.Success, Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Stat(tr("مداخيل الصيانة"), money(d.repairsIncome, cur), tr("أجهزة مُسلَّمة اليوم"), HP.Primary, Modifier.weight(1f))
-            Stat(tr("المصاريف"), money(d.expenses, cur), tr("الصافي {0}", money(d.salesProfit + d.repairsIncome - d.expenses, cur)), HP.Danger, Modifier.weight(1f))
+            Stat(tr("ربح الصيانة"), money(d.repairsProfit, cur), tr("{0} جهاز مُسلَّم اليوم", d.deliveredCount), HP.Primary, Modifier.weight(1f))
+            // Same "net profit" as the desktop statistics: sales + repairs + used phones − expenses.
+            val net = d.salesProfit + d.repairsProfit + d.usedProfit - d.expenses
+            Stat(tr("المصاريف"), money(d.expenses, cur), tr("الربح الصافي {0}", money(net, cur)), HP.Danger, Modifier.weight(1f))
         }
 
         Card {
