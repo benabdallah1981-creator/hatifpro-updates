@@ -86,7 +86,7 @@ fun RepairsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(
-            q, { q = it }, singleLine = true,
+            q, { q = it }, singleLine = true, textStyle = freeText,
             placeholder = { Text(tr("بحث: رقم الوصل، الزبون، الجهاز، IMEI")) },
             leadingIcon = { Icon(Icons.Filled.Search, null) },
             modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp),
@@ -128,10 +128,10 @@ private fun RepairRow(r: Repair, c: Customer?, cur: String, onClick: () -> Unit)
     Card(Modifier.clickable(onClick = onClick)) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("#${r.number}  ${r.device}", fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+                Text("#${r.number}  ${bidi(r.device)}", fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
                 Pill(STATUS_LABEL[r.status] ?: r.status, bg, fg)
             }
-            Text(r.issue, color = HP.Muted, fontSize = 13.sp, maxLines = 2)
+            Text(bidi(r.issue), color = HP.Muted, fontSize = 13.sp, maxLines = 2)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(c?.name ?: "—", fontSize = 13.sp)
                 val cost = if (r.status == "delivered") r.finalCost else r.estimatedCost

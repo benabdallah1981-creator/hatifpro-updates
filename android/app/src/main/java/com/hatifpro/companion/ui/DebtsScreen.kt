@@ -94,7 +94,7 @@ fun DebtsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
             FilterChip(selected = kind == "supplier", onClick = { kind = "supplier" }, label = { Text(tr("ديون الموردين (علينا)")) })
         }
         OutlinedTextField(
-            q, { q = it }, singleLine = true,
+            q, { q = it }, singleLine = true, textStyle = freeText,
             placeholder = { Text(tr("بحث بالاسم أو الهاتف")) },
             leadingIcon = { Icon(Icons.Filled.Search, null) },
             trailingIcon = { if (q.isNotEmpty()) IconButton(onClick = { q = "" }) { Icon(Icons.Filled.Clear, tr("مسح")) } },
@@ -204,7 +204,7 @@ private fun DebtRow(
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(b.name, fontWeight = FontWeight.SemiBold)
+                    Text(bidi(b.name), fontWeight = FontWeight.SemiBold)
                     if (b.phone.isNotBlank()) Text("⁦${b.phone}⁩", color = HP.Muted, fontSize = 12.sp)
                     Text(money(b.balance, cur), color = HP.Danger, fontWeight = FontWeight.Bold)
                 }
@@ -273,7 +273,7 @@ internal fun PaymentDialog(
         title = { Text(if (negative) tr("دفعة بالسالب (إضافة للدين)") else tr("تسلّم دفعة"), color = accent) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(who.name, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(bidi(who.name), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 KV(tr("الرصيد الحالي"), money(who.balance, cur))
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -309,7 +309,7 @@ internal fun PaymentDialog(
                     }
                 }
                 OutlinedTextField(
-                    note, { note = it }, label = { Text(tr("ملاحظة (اختياري)")) }, maxLines = 3,
+                    note, { note = it }, textStyle = freeText, label = { Text(tr("ملاحظة (اختياري)")) }, maxLines = 3,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(
@@ -377,7 +377,7 @@ internal fun CustomerPicker(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    q, { q = it }, singleLine = true, placeholder = { Text(tr("الاسم أو الهاتف")) },
+                    q, { q = it }, singleLine = true, textStyle = freeText, placeholder = { Text(tr("الاسم أو الهاتف")) },
                     leadingIcon = { Icon(Icons.Filled.Search, null) }, modifier = Modifier.fillMaxWidth(),
                 )
                 when (val s = data.state) {
@@ -396,7 +396,7 @@ internal fun CustomerPicker(
                                         .padding(vertical = 10.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Text(c.name, modifier = Modifier.weight(1f))
+                                    Text(bidi(c.name), modifier = Modifier.weight(1f))
                                     if (kotlin.math.abs(bal) > 0.009) Text(
                                         money(bal, shop.currency), fontSize = 12.sp,
                                         color = if (bal > 0) HP.Danger else HP.Success,

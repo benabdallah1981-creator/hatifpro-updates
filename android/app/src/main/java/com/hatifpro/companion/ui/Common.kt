@@ -100,7 +100,7 @@ fun KV(label: String, value: String, ltr: Boolean = false) {
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, color = HP.Muted, fontSize = 13.sp)
         Text(
-            if (ltr) "⁦$value⁩" else value,
+            if (ltr) "⁦$value⁩" else bidi(value),
             fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
             modifier = Modifier.padding(start = 12.dp), textAlign = TextAlign.End,
         )

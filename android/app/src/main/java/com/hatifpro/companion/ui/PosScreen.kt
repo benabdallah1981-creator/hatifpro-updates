@@ -160,7 +160,7 @@ fun PosScreen(repo: Repo, shop: Shop, pos: PosState, onAuthLost: () -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(
-            q, { q = it }, singleLine = true,
+            q, { q = it }, singleLine = true, textStyle = freeText,
             placeholder = { Text(tr("ابحث عن منتج لإضافته")) },
             leadingIcon = { Icon(Icons.Filled.Search, null) },
             trailingIcon = {
@@ -191,7 +191,7 @@ fun PosScreen(repo: Repo, shop: Shop, pos: PosState, onAuthLost: () -> Unit) {
                             Card(Modifier.clickable { addAndReport(p); q = "" }) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
-                                        Text(p.name, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                                        Text(bidi(p.name), fontWeight = FontWeight.SemiBold, maxLines = 2)
                                         Text(money(pos.priceOf(p), cur), color = HP.Primary, fontSize = 13.sp)
                                     }
                                     when {
@@ -261,7 +261,7 @@ private fun CartRow(line: CartLine, cur: String, onMinus: () -> Unit, onPlus: ()
     Card(Modifier.clickable(onClick = onEdit)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(line.product.name, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                Text(bidi(line.product.name), fontWeight = FontWeight.SemiBold, maxLines = 2)
                 Text("${money(line.unitPrice, cur)} × ${qty(line.qty)}", color = HP.Muted, fontSize = 12.sp)
                 Text(money(line.unitPrice * line.qty, cur), color = HP.Primary, fontWeight = FontWeight.Bold)
             }
@@ -279,7 +279,7 @@ private fun EditLineDialog(line: CartLine, cur: String, onDismiss: () -> Unit, o
     val p = line.product
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(p.name) },
+        title = { Text(bidi(p.name)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -385,7 +385,7 @@ private fun CheckoutDialog(
                 } else {
                     Text(tr("زبون عابر (الدفع كامل)"), color = HP.Muted, fontSize = 13.sp)
                     OutlinedTextField(
-                        cq, { cq = it }, singleLine = true, placeholder = { Text(tr("ابحث عن زبون للبيع بالدين")) },
+                        cq, { cq = it }, singleLine = true, textStyle = freeText, placeholder = { Text(tr("ابحث عن زبون للبيع بالدين")) },
                         leadingIcon = { Icon(Icons.Filled.Search, null) }, modifier = Modifier.fillMaxWidth(),
                     )
                     if (cq.isNotBlank()) {

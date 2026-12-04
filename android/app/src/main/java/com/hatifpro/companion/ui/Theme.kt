@@ -4,7 +4,10 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -73,6 +76,10 @@ fun HatifTheme(content: @Composable () -> Unit) {
     )
     MaterialTheme(colorScheme = scheme, content = content)
 }
+
+/** Style for free-text input: direction follows the first letter typed (Latin → left-to-right). */
+val freeText: TextStyle
+    @Composable get() = LocalTextStyle.current.copy(textDirection = TextDirection.Content)
 
 private val moneyFmt = DecimalFormat("#,##0.##", DecimalFormatSymbols(Locale.US).apply { groupingSeparator = ' ' })
 

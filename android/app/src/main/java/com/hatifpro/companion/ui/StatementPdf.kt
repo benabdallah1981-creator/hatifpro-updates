@@ -191,7 +191,7 @@ object StatementPdf {
             )
             r.saleId?.let { v.saleLines[it] }?.let { sl ->
                 sl.items.forEach { it2 ->
-                    subRow("• ${it2.name}   \u2066${amt(it2.qty)} × ${amt(it2.unitPrice)} = ${amt(it2.qty * it2.unitPrice)}\u2069")
+                    subRow("• ${bidi(it2.name)}   \u2066${amt(it2.qty)} × ${amt(it2.unitPrice)} = ${amt(it2.qty * it2.unitPrice)}\u2069")
                 }
                 if (sl.discount > 0.009) subRow(tr("• تخفيض: \u2066−{0}\u2069", amt(sl.discount)))
                 if (sl.items.isNotEmpty() || sl.discount > 0.009) {

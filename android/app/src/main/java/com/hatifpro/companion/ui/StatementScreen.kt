@@ -99,7 +99,7 @@ fun StatementScreen(repo: Repo, shop: Shop, who: Balance, onAuthLost: () -> Unit
             IconButton(onClick = { onClose(changed) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("رجوع")) }
             Column(Modifier.weight(1f)) {
                 Text(tr("كشف الحساب"), fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Text(who.name, color = HP.Muted, fontSize = 13.sp)
+                Text(bidi(who.name), color = HP.Muted, fontSize = 13.sp)
             }
             if (who.phone.isNotBlank()) IconButton(onClick = { dial(ctx, who.phone) }) {
                 Icon(Icons.Filled.Call, tr("اتصال"), tint = HP.Primary)
@@ -361,7 +361,7 @@ private fun SaleDetailDialog(repo: Repo, shop: Shop, saleId: String, onAuthLost:
                     else Column(Modifier.verticalScroll(rememberScrollState())) {
                         d.items.forEach {
                             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(it.name, Modifier.weight(1f), fontSize = 13.sp)
+                                Text(bidi(it.name), Modifier.weight(1f), fontSize = 13.sp)
                                 Text("${qty(it.qty)} × ${money(it.unitPrice, cur)}", fontSize = 13.sp, color = HP.Muted)
                             }
                         }

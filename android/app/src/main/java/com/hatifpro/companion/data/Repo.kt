@@ -1,5 +1,6 @@
 package com.hatifpro.companion.data
 
+import com.hatifpro.companion.ui.bidi
 import com.hatifpro.companion.ui.tr
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -187,7 +188,7 @@ class Repo(val sb: Supabase) {
         pays.await().forEach {
             val a = it.d("amount")
             val m = METHOD_LABEL[it.s("method")] ?: it.s("method")
-            val note = it.s("note").let { n -> if (n.isNotBlank()) " — $n" else "" }
+            val note = it.s("note").let { n -> if (n.isNotBlank()) " — ${bidi(n)}" else "" }
             val label = (if (a < 0) tr("دفعة بالسالب (إضافة للدين)") else tr("دفعة مستلمة")) + " ($m)$note"
             raw.add(Raw(it.s("created_at"), 1, label, if (a < 0) -a else 0.0, if (a > 0) a else 0.0, null))
         }

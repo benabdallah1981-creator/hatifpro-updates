@@ -63,7 +63,7 @@ fun InventoryScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(
-            q, { q = it }, singleLine = true,
+            q, { q = it }, singleLine = true, textStyle = freeText,
             placeholder = { Text(tr("بحث بالاسم، الموديل أو الباركود")) },
             leadingIcon = { Icon(Icons.Filled.Search, null) },
             trailingIcon = {
@@ -114,7 +114,7 @@ fun InventoryScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
     selected?.let { p ->
         AlertDialog(
             onDismissRequest = { selected = null },
-            title = { Text(p.name) },
+            title = { Text(bidi(p.name)) },
             text = {
                 Column {
                     KV(tr("الكمية"), if (p.isService) tr("خدمة (بدون مخزون)") else qty(p.qty))
@@ -141,7 +141,7 @@ private fun ProductRow(p: Product, cur: String, onClick: () -> Unit) {
     Card(Modifier.clickable(onClick = onClick)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(p.name, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                Text(bidi(p.name), fontWeight = FontWeight.SemiBold, maxLines = 2)
                 Text(
                     listOf(p.brand, p.model).filter { it.isNotBlank() }.joinToString(" • ").ifBlank { p.category },
                     color = HP.Muted, fontSize = 12.sp, maxLines = 1,

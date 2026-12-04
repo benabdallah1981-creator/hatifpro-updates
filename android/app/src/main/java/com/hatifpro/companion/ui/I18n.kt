@@ -40,13 +40,20 @@ object UiPrefs {
 }
 
 /**
+ * Wraps user text (names, notes, devices) in a Unicode first-strong isolate: it is shown in its own
+ * reading order (Latin left-to-right, Arabic right-to-left) wherever it is placed.
+ */
+fun bidi(s: String): String = if (s.isEmpty()) s else "\u2068$s\u2069"
+
+/**
  * Translates an Arabic UI text (the Arabic text is the key) and fills {0}, {1}... with [args].
  * Unknown texts fall back to Arabic.
  */
 fun tr(ar: String, vararg args: Any?): String {
     val l = UiPrefs.lang
     var s = if (l == "ar") ar else TR[ar]?.get(if (l == "fr") 0 else 1) ?: ar
-    args.forEachIndexed { i, a -> s = s.replace("{$i}", a.toString()) }
+    // Each value is isolated so a name or note like "5 CC TC" keeps its own order inside the sentence.
+    args.forEachIndexed { i, a -> s = s.replace("{$i}", bidi(a.toString())) }
     return s
 }
 
