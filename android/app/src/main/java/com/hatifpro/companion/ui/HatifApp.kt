@@ -1,5 +1,10 @@
 package com.hatifpro.companion.ui
 
+import android.content.Context
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalContext
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,6 +73,7 @@ private enum class Stage { Setup, Login, Main }
 
 @Composable
 fun HatifApp(repo: Repo, lock: AppLock) {
+    val appCtx = LocalContext.current
     var stage by remember {
         mutableStateOf(
             when {
@@ -85,7 +91,7 @@ fun HatifApp(repo: Repo, lock: AppLock) {
             // Session expired: log in again, keep this phone's PIN.
             onAuthLost = { repo.sb.signOut(); stage = Stage.Login },
             // Explicit sign-out or "forgot PIN": also forget the PIN on this phone.
-            onSignOut = { lock.clear(); repo.sb.signOut(); stage = Stage.Login },
+            onSignOut = { lock.clear(); appCtx.getSharedPreferences("hp_cart", Context.MODE_PRIVATE).edit().clear().apply(); repo.sb.signOut(); stage = Stage.Login },
         ) }
     }
 }
@@ -211,7 +217,12 @@ private fun MainScreen(repo: Repo, lock: AppLock, onAuthLost: () -> Unit, onSign
     var firstSetup by remember { mutableStateOf(!lock.hasPin) }
     var tab by rememberSaveable { mutableStateOf(0) }
     var askLogout by remember { mutableStateOf(false) }
-    val pos = remember { PosState() }
+    val ctx = LocalContext.current
+    val pos = remember { PosState(ctx.getSharedPreferences("hp_cart", Context.MODE_PRIVATE)) }
+    // Save the cart whenever it changes.
+    LaunchedEffect(pos) {
+        snapshotFlow { pos.lines.toList() to pos.wholesale }.collect { pos.save() }
+    }
     val shop = rememberLoad(onAuthLost = onAuthLost) { repo.shop() }
     val s: Shop = (shop.state as? Load.Ok)?.value ?: Shop("", "Hatif Pro", "", "دج")
 

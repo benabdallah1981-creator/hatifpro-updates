@@ -1,5 +1,9 @@
 package com.hatifpro.companion.ui
 
+import android.content.SharedPreferences
+import org.json.JSONArray
+import org.json.JSONObject
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -69,9 +73,43 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /** Cart kept above the tab switch, so changing tabs does not lose the sale in progress. */
-class PosState {
+class PosState(private val store: SharedPreferences? = null) {
     val lines = mutableStateListOf<CartLine>()
     var wholesale by mutableStateOf(false)
+
+    init { restore() }
+
+    /** Saved on the phone so the cart survives leaving the app (Android may close it in the background). */
+    fun save() {
+        val st = store ?: return
+        val arr = JSONArray()
+        lines.forEach { l ->
+            val p = l.product
+            arr.put(JSONObject()
+                .put("id", p.id).put("name", p.name).put("category", p.category).put("brand", p.brand)
+                .put("model", p.model).put("barcode", p.barcode).put("sku", p.sku).put("location", p.location)
+                .put("qty", p.qty).put("minQty", p.minQty).put("cost", p.cost).put("price", p.price)
+                .put("price2", p.price2).put("isService", p.isService)
+                .put("lineQty", l.qty).put("unitPrice", l.unitPrice))
+        }
+        st.edit().putString("lines", arr.toString()).putBoolean("wholesale", wholesale).apply()
+    }
+
+    private fun restore() {
+        val st = store ?: return
+        wholesale = st.getBoolean("wholesale", false)
+        val arr = runCatching { JSONArray(st.getString("lines", "[]")) }.getOrNull() ?: return
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val p = Product(
+                o.getString("id"), o.optString("name"), o.optString("category"), o.optString("brand"),
+                o.optString("model"), o.optString("barcode"), o.optString("sku"), o.optString("location"),
+                o.optDouble("qty", 0.0), o.optDouble("minQty", 0.0), o.optDouble("cost", 0.0),
+                o.optDouble("price", 0.0), o.optDouble("price2", 0.0), o.optBoolean("isService", false),
+            )
+            lines.add(CartLine(p, o.optDouble("lineQty", 1.0), o.optDouble("unitPrice", p.price)))
+        }
+    }
 
     fun priceOf(p: Product) = if (wholesale && p.price2 > 0) p.price2 else p.price
     val subtotal: Double get() = lines.sumOf { it.qty * it.unitPrice }
