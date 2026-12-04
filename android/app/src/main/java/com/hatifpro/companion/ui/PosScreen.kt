@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -408,6 +409,11 @@ private fun CheckoutDialog(
     val overLimit = customer != null && limit > 0 && after > limit && after > balance
 
     var changes by remember { mutableStateOf<List<CartChange>?>(null) }
+    var addNew by remember { mutableStateOf(false) }
+    if (addNew) NewCustomerDialog(repo, onAuthLost, initialName = cq, onDismiss = { addNew = false }) { c ->
+        addNew = false
+        customer = c; cq = ""; limitAck = false
+    }
 
     /** Sends the sale as the cart is now (called after the check, or when the user keeps the cart prices). */
     suspend fun submit() {
@@ -515,6 +521,9 @@ private fun CheckoutDialog(
                         cq, { cq = it }, singleLine = true, textStyle = freeText, placeholder = { Text(tr("ابحث عن زبون للبيع بالدين")) },
                         leadingIcon = { Icon(Icons.Filled.Search, null) }, modifier = Modifier.fillMaxWidth(),
                     )
+                    TextButton(onClick = { addNew = true }) {
+                        Icon(Icons.Filled.PersonAdd, null); Spacer(Modifier.width(6.dp)); Text(tr("+ زبون جديد"))
+                    }
                     if (cq.isNotBlank()) {
                         when (val s = data.state) {
                             is Load.Loading -> CircularProgressIndicator(Modifier.size(22.dp))

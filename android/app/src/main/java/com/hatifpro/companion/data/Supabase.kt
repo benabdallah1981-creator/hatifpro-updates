@@ -190,6 +190,12 @@ class Supabase(context: Context) {
         return try { org.json.JSONArray(res).length() } catch (_: Exception) { 0 }
     }
 
+    /** POST and return the saved row (with its id), like the desktop's insert().select().single(). */
+    suspend fun insertReturning(table: String, row: JSONObject): JSONObject {
+        val res = authed("POST", "/rest/v1/$table", row.toString(), prefer = "return=representation")
+        return org.json.JSONArray(res).getJSONObject(0)
+    }
+
     suspend fun insert(table: String, row: JSONObject) {
         authed("POST", "/rest/v1/$table", row.toString(), prefer = "return=minimal")
     }

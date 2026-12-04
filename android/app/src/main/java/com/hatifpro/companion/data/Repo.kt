@@ -320,6 +320,36 @@ class Repo(val sb: Supabase) {
     suspend fun profileName(): String? =
         sb.single("profiles", "select=*&id=eq.${Supabase.enc(sb.userId)}")?.s("full_name")
 
+    /**
+     * New customer, same fields as the desktop form (name required; credit limit only when > 0).
+     * After a lost connection it looks the customer up instead of adding a second one.
+     */
+    suspend fun addCustomer(name: String, phone: String, address: String, notes: String, creditLimit: Double?): Customer {
+        val row = JSONObject()
+            .put("name", name.trim())
+            .put("phone", phone.trim())
+            .put("address", address.trim())
+            .put("notes", notes.trim())
+            .put("credit_limit", creditLimit?.takeIf { it > 0 } ?: JSONObject.NULL)
+        val o = try {
+            sb.insertReturning("customers", row)
+        } catch (e: ApiException) {
+            if (!isConnectionError(e)) throw e
+            val found = savedAfterError2 {
+                sb.select(
+                    "customers",
+                    "select=*&name=eq.${Supabase.enc(name.trim())}&phone=eq.${Supabase.enc(phone.trim())}",
+                    max = 1,
+                ).firstOrNull()
+            }
+            found ?: throw ApiException(0, "NOT_SAVED")
+        }
+        return Customer(o.s("id"), o.s("name"), o.s("phone"), creditLimit = o.d("credit_limit"))
+    }
+
+    private suspend fun <T> savedAfterError2(check: suspend () -> T): T =
+        try { check() } catch (_: Exception) { throw ApiException(0, "CHECK_FAILED") }
+
     suspend fun customers(): Map<String, Customer> =
         sb.select("customers", "select=*&order=name.asc").associate {
             it.s("id") to Customer(

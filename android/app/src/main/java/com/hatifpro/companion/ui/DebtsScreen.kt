@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -79,6 +80,7 @@ fun DebtsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
     val ctx = LocalContext.current
     var payFor by remember { mutableStateOf<Balance?>(null) }
     var picker by remember { mutableStateOf<String?>(null) } // "pay" | "stmt"
+    var addNew by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf<SavedPayment?>(null) }
     var stmtFor by remember { mutableStateOf<Balance?>(null) }
     var q by rememberSaveable { mutableStateOf("") }
@@ -129,6 +131,9 @@ fun DebtsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
                             OutlinedButton(onClick = { picker = "stmt" }, modifier = Modifier.weight(1f)) {
                                 Icon(Icons.AutoMirrored.Filled.ReceiptLong, null); Spacer(Modifier.width(6.dp)); Text(tr("كشف حساب"), maxLines = 1)
                             }
+                            OutlinedButton(onClick = { addNew = true }, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Filled.PersonAdd, null); Spacer(Modifier.width(6.dp)); Text(tr("زبون"), maxLines = 1)
+                            }
                         }
                     }
                     item {
@@ -163,6 +168,8 @@ fun DebtsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
             }
         }
     }
+
+    if (addNew) NewCustomerDialog(repo, onAuthLost, onDismiss = { addNew = false }) { addNew = false }
 
     picker?.let { mode ->
         CustomerPicker(repo, shop, onAuthLost, onDismiss = { picker = null }) {
@@ -362,6 +369,7 @@ internal fun CustomerPicker(
     repo: Repo, shop: Shop, onAuthLost: () -> Unit, onDismiss: () -> Unit, onPick: (Balance) -> Unit,
 ) {
     var q by remember { mutableStateOf("") }
+    var addNew by remember { mutableStateOf(false) }
     val data = rememberLoad(onAuthLost = onAuthLost) {
         coroutineScope {
             val c = async { repo.customers().values.filter { !it.archived }.sortedBy { it.name } }
@@ -407,7 +415,17 @@ internal fun CustomerPicker(
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(tr("إغلاق")) } },
+        dismissButton = {
+            TextButton(onClick = { addNew = true }) {
+                Icon(Icons.Filled.PersonAdd, null); Spacer(Modifier.width(6.dp)); Text(tr("+ زبون جديد"))
+            }
+        },
     )
+    if (addNew) NewCustomerDialog(repo, onAuthLost, initialName = q, onDismiss = { addNew = false }) { c ->
+        addNew = false
+        val bal = (data.state as? Load.Ok)?.value?.balances?.get(c.id) ?: 0.0
+        onPick(Balance(c.id, c.name, c.phone, bal))
+    }
 }
 
 /** Desktop default template "waTpl_debt". */
