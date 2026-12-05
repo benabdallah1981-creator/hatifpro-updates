@@ -14,7 +14,11 @@ import java.time.format.DateTimeFormatter
 
 // ---------- Models (columns as used by the Hatif Pro desktop app) ----------
 
-data class Shop(val id: String, val name: String, val phone: String, val currency: String)
+data class Shop(
+    val id: String, val name: String, val phone: String, val currency: String,
+    /** Desktop settings that let a seller (not only the admin) edit / delete invoices. */
+    val sellerCanEditSales: Boolean = false, val sellerCanDeleteSales: Boolean = false,
+)
 
 data class Customer(
     val id: String, val name: String, val phone: String,
@@ -50,6 +54,24 @@ data class SaleDetail(
     val total: Double, val paid: Double, val method: String, val items: List<SaleItem>,
 )
 
+/** One invoice of the sales history. */
+data class SaleRow(
+    val id: String, val number: Long, val createdAt: String, val customerId: String?,
+    val subtotal: Double, val discount: Double, val total: Double, val paid: Double, val method: String,
+)
+
+/** One stored line of an invoice, with what update_sale needs to send it back. */
+data class SaleLine(
+    val productId: String?, val name: String, val qty: Double, val unitPrice: Double, val unitCost: Double?,
+)
+
+data class SalesPage(
+    val sales: List<SaleRow>, val lines: Map<String, List<SaleLine>>, val customers: Map<String, Customer>,
+)
+
+/** A sale with its lines, as read just before editing (also used to detect changes made elsewhere). */
+data class SaleFull(val sale: SaleRow, val lines: List<SaleLine>)
+
 val METHOD_LABEL get() = mapOf("cash" to tr("نقدًا"), "ccp" to tr("CCP / بريدي موب"), "card" to tr("بطاقة"), "transfer" to tr("تحويل بنكي"))
 
 data class Product(
@@ -57,6 +79,7 @@ data class Product(
     val barcode: String, val sku: String, val location: String,
     val qty: Double, val minQty: Double, val cost: Double, val price: Double, val price2: Double,
     val isService: Boolean,
+    val compat: String = "", val notes: String = "",
 ) {
     val low: Boolean get() = !isService && qty <= minQty
 }
@@ -93,6 +116,17 @@ private fun JSONObject.toProduct() = Product(
     barcode = s("barcode"), sku = s("sku"), location = s("location"),
     qty = d("qty"), minQty = d("min_qty"), cost = d("cost_price"), price = d("sell_price"),
     price2 = d("sell_price2"), isService = optBoolean("is_service", false),
+    compat = s("compat"), notes = s("notes"),
+)
+
+private fun JSONObject.toSaleRow() = SaleRow(
+    id = s("id"), number = optLong("number", 0), createdAt = s("created_at"), customerId = sn("customer_id"),
+    subtotal = d("subtotal"), discount = d("discount"), total = d("total"), paid = d("paid"), method = s("method"),
+)
+
+private fun JSONObject.toSaleLine() = SaleLine(
+    productId = sn("product_id"), name = s("name"), qty = d("qty"), unitPrice = d("unit_price"),
+    unitCost = if (isNull("unit_cost")) null else d("unit_cost"),
 )
 
 private fun JSONObject.toRepair() = Repair(
@@ -115,7 +149,11 @@ class Repo(val sb: Supabase) {
     } catch (_: Exception) { null }
 
     suspend fun shop(): Shop? = sb.single("shops", "select=*")?.let {
-        Shop(it.s("id"), it.s("name"), it.s("phone"), it.s("currency").ifBlank { "دج" })
+        Shop(
+            it.s("id"), it.s("name"), it.s("phone"), it.s("currency").ifBlank { "دج" },
+            sellerCanEditSales = it.optBoolean("seller_can_edit_sales", false),
+            sellerCanDeleteSales = it.optBoolean("seller_can_delete_sales", false),
+        )
     }
 
     /** "admin" or "seller" (desktop roles). */
@@ -349,6 +387,107 @@ class Repo(val sb: Supabase) {
 
     private suspend fun <T> savedAfterError2(check: suspend () -> T): T =
         try { check() } catch (_: Exception) { throw ApiException(0, "CHECK_FAILED") }
+
+    // ---------- Sales history (same RPCs as the desktop "المبيعات" page) ----------
+
+    /** Sales created from [from] (inclusive) to [to] (exclusive), newest first, with their lines. */
+    suspend fun salesBetween(from: LocalDate, to: LocalDate): SalesPage = coroutineScope {
+        val range = "created_at=gte.${Supabase.enc(startOf(from))}&created_at=lt.${Supabase.enc(startOf(to))}"
+        val sales = async { sb.select("sales", "select=*&$range&order=created_at.desc").map { it.toSaleRow() } }
+        val cust = async { customers() }
+        val list = sales.await()
+        val lines = list.map { it.id }.filter { it.isNotBlank() }.chunked(80).flatMap { chunk ->
+            sb.select("sale_items", "select=*&sale_id=in.(" + chunk.joinToString(",") + ")")
+        }.groupBy({ it.s("sale_id") }, { it.toSaleLine() })
+        SalesPage(list, lines, cust.await())
+    }
+
+    suspend fun saleFull(id: String): SaleFull? = coroutineScope {
+        val e = Supabase.enc(id)
+        val sale = async { sb.single("sales", "select=*&id=eq.$e") }
+        val items = async { sb.select("sale_items", "select=*&sale_id=eq.$e") }
+        sale.await()?.let { SaleFull(it.toSaleRow(), items.await().map { l -> l.toSaleLine() }) }
+    }
+
+    /**
+     * Desktop rpc update_sale(p_id, p): the server puts the old lines back in stock, takes the
+     * new ones out and fixes the customer's payment; number and date stay the same.
+     * Refused with SALE_CHANGED if the invoice no longer matches [before] (edited elsewhere meanwhile).
+     */
+    suspend fun updateSale(before: SaleFull, customerId: String?, discount: Double, paid: Double, method: String, lines: List<SaleLine>) {
+        val now = saleFull(before.sale.id) ?: throw ApiException(0, "SALE_GONE")
+        if (!sameSale(before, now)) throw ApiException(0, "SALE_CHANGED")
+        val items = JSONArray()
+        lines.forEach { l ->
+            val o = JSONObject()
+                .put("product_id", l.productId ?: JSONObject.NULL)
+                .put("name", l.name).put("qty", l.qty).put("unit_price", l.unitPrice)
+            l.unitCost?.let { o.put("unit_cost", it) }
+            items.put(o)
+        }
+        val p = JSONObject()
+            .put("customer_id", customerId ?: JSONObject.NULL)
+            .put("discount", discount).put("paid", paid).put("method", method)
+            .put("items", items)
+        sb.rpc("update_sale", JSONObject().put("p_id", before.sale.id).put("p", p))
+    }
+
+    /** Desktop rpc delete_sale(p_id, p_restock): removes the invoice and its payment. */
+    suspend fun deleteSale(before: SaleFull, restock: Boolean) {
+        val now = saleFull(before.sale.id) ?: return // already deleted elsewhere
+        if (!sameSale(before, now)) throw ApiException(0, "SALE_CHANGED")
+        sb.rpc("delete_sale", JSONObject().put("p_id", before.sale.id).put("p_restock", restock))
+    }
+
+    private fun sameSale(a: SaleFull, b: SaleFull): Boolean {
+        fun close(x: Double, y: Double) = Math.abs(x - y) < 0.005
+        val sa = a.sale; val sb2 = b.sale
+        if (sa.customerId != sb2.customerId || sa.method != sb2.method) return false
+        if (!close(sa.total, sb2.total) || !close(sa.paid, sb2.paid) || !close(sa.discount, sb2.discount)) return false
+        fun key(l: List<SaleLine>) = l.map { "${it.productId}|${it.name}|${it.qty}|${"%.2f".format(java.util.Locale.US, it.unitPrice)}" }.sorted()
+        return key(a.lines) == key(b.lines)
+    }
+
+    // ---------- Products (same fields and checks as the desktop product form) ----------
+
+    /** Next free automatic code "P0001", like the desktop's nextCodes(). */
+    fun nextSku(all: List<Product>): String {
+        val max = all.mapNotNull { Regex("^P(\\d+)$", RegexOption.IGNORE_CASE).find(it.sku)?.groupValues?.get(1)?.toLongOrNull() }.maxOrNull() ?: 0
+        return "P" + (max + 1).toString().padStart(4, '0')
+    }
+
+    /** All products, archived included, for the duplicate check (the desktop checks them all). */
+    suspend fun allProducts(): List<Product> = sb.select("products", "select=*").map { it.toProduct() }
+
+    /**
+     * New product, or edit of [before]. On edit the quantity is not sent (as on the desktop:
+     * stock changes go through sales, purchases and stock-taking), and the save is refused with
+     * PRODUCT_CHANGED if someone changed the product since it was opened.
+     */
+    suspend fun saveProduct(before: Product?, row: JSONObject): Product {
+        if (before == null) {
+            val o = try {
+                sb.insertReturning("products", row)
+            } catch (e: ApiException) {
+                if (!isConnectionError(e)) throw e
+                savedAfterError2 {
+                    sb.select("products", "select=*&name=eq.${Supabase.enc(row.optString("name"))}", max = 1).firstOrNull()
+                } ?: throw ApiException(0, "NOT_SAVED")
+            }
+            return o.toProduct()
+        }
+        val now = sb.single("products", "select=*&id=eq.${Supabase.enc(before.id)}")?.toProduct()
+            ?: throw ApiException(0, "PRODUCT_GONE")
+        if (now.copy(qty = 0.0) != before.copy(qty = 0.0)) throw ApiException(0, "PRODUCT_CHANGED")
+        row.remove("qty")
+        sb.update("products", before.id, row)
+        return (sb.single("products", "select=*&id=eq.${Supabase.enc(before.id)}") ?: throw ApiException(0, "PRODUCT_GONE")).toProduct()
+    }
+
+    suspend fun customer(id: String): Customer? =
+        sb.single("customers", "select=*&id=eq.${Supabase.enc(id)}")?.let {
+            Customer(it.s("id"), it.s("name"), it.s("phone"), creditLimit = it.d("credit_limit"), archived = it.optBoolean("archived", false))
+        }
 
     suspend fun customers(): Map<String, Customer> =
         sb.select("customers", "select=*&order=name.asc").associate {

@@ -286,7 +286,9 @@ fun StatementScreen(repo: Repo, shop: Shop, who: Balance, onAuthLost: () -> Unit
     }
 
     saved?.let { PaymentReceiptDialog(shop, it) { saved = null } }
-    saleOpen?.let { id -> SaleDetailDialog(repo, shop, id, onAuthLost) { saleOpen = null } }
+    saleOpen?.let { id ->
+        SaleViewDialog(repo, shop, id, onAuthLost, onClose = { saleOpen = null }) { changed = true; l.reload() }
+    }
 }
 
 @Composable
@@ -340,45 +342,6 @@ private fun StmtCard(r: StmtRow, cur: String, dateOf: (String) -> String, onClic
             }
         }
     }
-}
-
-@Composable
-private fun SaleDetailDialog(repo: Repo, shop: Shop, saleId: String, onAuthLost: () -> Unit, onClose: () -> Unit) {
-    val cur = shop.currency
-    val l = rememberLoad(saleId, onAuthLost = onAuthLost) { repo.saleDetail(saleId) }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = {
-            val n = (l.state as? Load.Ok)?.value?.number
-            Text(if (n != null) tr("فاتورة بيع N° {0}", n) else tr("فاتورة بيع"))
-        },
-        text = {
-            when (val s = l.state) {
-                is Load.Loading -> CircularProgressIndicator()
-                is Load.Err -> Text(errorText(s.error), color = HP.Danger)
-                is Load.Ok -> {
-                    val d = s.value
-                    if (d == null) Text(tr("الفاتورة غير موجودة (ربما حُذفت)."), color = HP.Muted)
-                    else Column(Modifier.verticalScroll(rememberScrollState())) {
-                        d.items.forEach {
-                            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(bidi(it.name), Modifier.weight(1f), fontSize = 13.sp)
-                                Text("${qty(it.qty)} × ${money(it.unitPrice, cur)}", fontSize = 13.sp, color = HP.Muted)
-                            }
-                        }
-                        HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                        KV(tr("المجموع"), money(d.subtotal, cur))
-                        if (d.discount > 0) KV(tr("التخفيض"), money(d.discount, cur))
-                        KV(tr("الإجمالي"), money(d.total, cur))
-                        KV(tr("المدفوع"), money(d.paid, cur))
-                        if (d.total - d.paid > 0.009) KV(tr("الباقي (دين)"), money(d.total - d.paid, cur))
-                        KV(tr("طريقة الدفع"), d.method)
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onClose) { Text(tr("إغلاق")) } },
-    )
 }
 
 /** Desktop template "waTpl_statement": last 15 operations then the balance. */

@@ -18,6 +18,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -55,14 +59,26 @@ fun InventoryScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
     var q by rememberSaveable { mutableStateOf("") }
     var lowOnly by rememberSaveable { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Product?>(null) }
+    // Product form: (product to edit or null for a new one, barcode to prefill), with a key to reopen it fresh.
+    var form by remember { mutableStateOf<Pair<Product?, String>?>(null) }
+    var formKey by remember { mutableStateOf(0) }
+    var unknownCode by remember { mutableStateOf<String?>(null) }
     val l = rememberLoad(onAuthLost = onAuthLost) { repo.products() }
+    val roleL = rememberLoad(onAuthLost = onAuthLost) { repo.role() }
+    val role = (roleL.state as? Load.Ok)?.value
+    val isAdmin = role == "admin"
+    // Desktop: everyone except the technician can add and edit products.
+    val canEdit = role != null && role != "technician"
+    fun openForm(p: Product?, code: String = "") { formKey++; form = p to code }
 
     val scanner = rememberLauncherForActivityResult(ScanContract()) { res ->
         val code = res.contents ?: return@rememberLauncherForActivityResult
         q = code
         val list = (l.state as? Load.Ok)?.value.orEmpty()
         val hit = list.firstOrNull { it.barcode == code || it.sku == code }
-        if (hit != null) selected = hit else toast(ctx, tr("لا يوجد منتج بهذا الباركود"))
+        if (hit != null) selected = hit
+        else if (canEdit) unknownCode = code
+        else toast(ctx, tr("لا يوجد منتج بهذا الباركود"))
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -82,15 +98,22 @@ fun InventoryScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
             },
             modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp),
         )
-        Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Segmented(
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(Modifier.weight(1f)) { Segmented(
                 listOf(
                     Triple("all", tr("كل المنتجات"), HP.Primary to HP.Primary50),
                     Triple("low", tr("تحت الحد الأدنى"), HP.Warning to HP.Warning50),
                 ),
                 selected = if (lowOnly) "low" else "all",
                 onSelect = { lowOnly = it == "low" },
-            )
+            ) }
+            if (canEdit) FilledTonalButton(onClick = { openForm(null) }, modifier = Modifier.heightIn(min = 46.dp)) {
+                Icon(Icons.Filled.Add, null); Spacer(Modifier.width(4.dp)); Text(tr("منتج"))
+            }
         }
         LoadView(l) { all ->
             val needle = q.trim().lowercase()
@@ -107,7 +130,8 @@ fun InventoryScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
                 ) {
                     item {
                         Text(
-                            tr("{0} منتج  •  قيمة المخزون (بسعر الشراء): {1}", shown.size, money(value, shop.currency)),
+                            if (isAdmin) tr("{0} منتج  •  قيمة المخزون (بسعر الشراء): {1}", shown.size, money(value, shop.currency))
+                            else tr("{0} منتج", shown.size),
                             color = HP.Muted, fontSize = 12.sp,
                         )
                     }
@@ -128,18 +152,52 @@ fun InventoryScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
                     if (!p.isService) KV(tr("الحد الأدنى"), qty(p.minQty))
                     KV(tr("سعر البيع"), money(p.price, shop.currency))
                     if (p.price2 > 0) KV(tr("سعر الجملة"), money(p.price2, shop.currency))
-                    KV(tr("سعر الشراء"), money(p.cost, shop.currency))
-                    KV(tr("الربح للقطعة"), money(p.price - p.cost, shop.currency))
+                    if (isAdmin) {
+                        KV(tr("سعر الشراء"), money(p.cost, shop.currency))
+                        KV(tr("الربح للقطعة"), money(p.price - p.cost, shop.currency))
+                    }
                     KV(tr("الصنف"), p.category)
                     KV(tr("العلامة"), p.brand)
                     KV(tr("الموديل"), p.model)
                     KV(tr("الباركود"), p.barcode, ltr = true)
                     KV(tr("المرجع"), p.sku, ltr = true)
                     KV(tr("مكان التخزين"), p.location)
+                    KV(tr("يصلح أيضاً لـ"), p.compat, ltr = true)
+                    KV(tr("ملاحظات"), p.notes)
                 }
             },
             confirmButton = { TextButton(onClick = { selected = null }) { Text(tr("إغلاق")) } },
+            dismissButton = if (canEdit) { {
+                TextButton(onClick = { selected = null; openForm(p) }) {
+                    Icon(Icons.Filled.Edit, null); Spacer(Modifier.width(4.dp)); Text(tr("تعديل"))
+                }
+            } } else null,
         )
+    }
+
+    unknownCode?.let { code ->
+        AlertDialog(
+            onDismissRequest = { unknownCode = null },
+            title = { Text(tr("لا يوجد منتج بهذا الباركود")) },
+            text = { Text("⁦$code⁩", fontWeight = FontWeight.SemiBold) },
+            confirmButton = { ActionButton(tr("إضافة كمنتج جديد"), HP.Primary) { unknownCode = null; openForm(null, code) } },
+            dismissButton = { TextButton(onClick = { unknownCode = null }) { Text(tr("إلغاء")) } },
+        )
+    }
+
+    form?.let { (p, code) ->
+        androidx.compose.runtime.key(formKey) {
+            ProductFormDialog(
+                repo, shop, p, isAdmin, onAuthLost, initialBarcode = code,
+                onDismiss = { form = null },
+                onOpenExisting = { openForm(it) },
+            ) { saved ->
+                form = null
+                l.reload()
+                selected = saved
+                q = ""
+            }
+        }
     }
 }
 

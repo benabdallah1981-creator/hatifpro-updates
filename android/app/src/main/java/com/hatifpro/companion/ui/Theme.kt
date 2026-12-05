@@ -96,7 +96,7 @@ private val moneyFmt = DecimalFormat("#,##0.##", DecimalFormatSymbols(Locale.US)
 
 // Wrapped in Unicode LTR isolates: in the RTL layout, "46 550 DZD" would otherwise be
 // split at the group spaces and shown reversed as "DZD 550 46".
-private fun ltr(s: String) = "\u2066$s\u2069"
+fun ltr(s: String) = "\u2066$s\u2069"
 
 fun money(v: Double, currency: String) = ltr("${moneyFmt.format(v)} $currency")
 /** Plain number for editable fields (no grouping, no direction marks). */
@@ -162,6 +162,10 @@ fun errorText(e: Throwable): String {
         m == "UPDATE_CORRUPT" -> tr("ملف التحديث غير سليم، أعد المحاولة.")
         m == "NOT_SAVED" -> tr("انقطع الاتصال ولم تُسجَّل العملية. يمكنك إعادة المحاولة بأمان.")
         m == "CHECK_FAILED" -> tr("انقطع الاتصال. لم نتأكد بعد هل سُجّلت العملية؛ عند إعادة المحاولة يتحقق التطبيق أولًا فلا تتكرر.")
+        m == "SALE_CHANGED" -> tr("عُدّلت هذه الفاتورة من جهاز آخر الآن. لم يُحفظ شيء؛ أعد فتحها لترى آخر نسخة.")
+        m == "SALE_GONE" -> tr("الفاتورة غير موجودة (ربما حُذفت).")
+        m == "PRODUCT_CHANGED" -> tr("عُدّل هذا المنتج من جهاز آخر الآن. لم يُحفظ شيء؛ أعد فتحه لترى آخر نسخة.")
+        m == "PRODUCT_GONE" -> tr("المنتج غير موجود (ربما حُذف).")
         m == "SECURE_STORAGE" -> tr("تعذّر حفظ بيانات الدخول بأمان على هذا الهاتف.")
         m.contains("Invalid login", true) -> tr("البريد الإلكتروني أو كلمة المرور غير صحيحة.")
         m.contains("Email not confirmed", true) -> tr("لم يتم تأكيد البريد الإلكتروني بعد.")

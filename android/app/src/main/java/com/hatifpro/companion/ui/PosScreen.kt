@@ -1,5 +1,9 @@
 package com.hatifpro.companion.ui
 
+import androidx.compose.material3.OutlinedButton
+
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+
 import android.content.SharedPreferences
 import java.time.Instant
 import com.hatifpro.companion.data.ApiException
@@ -185,8 +189,15 @@ fun PosScreen(repo: Repo, shop: Shop, pos: PosState, onAuthLost: () -> Unit) {
     var q by remember { mutableStateOf("") }
     var editIndex by remember { mutableStateOf<Int?>(null) }
     var checkout by remember { mutableStateOf(false) }
+    var history by remember { mutableStateOf(false) }
+    var lastSale by remember { mutableStateOf<SaleResult?>(null) }
+    var showSale by remember { mutableStateOf<String?>(null) }
+    var unknownCode by remember { mutableStateOf<String?>(null) }
+    var newProduct by remember { mutableStateOf<String?>(null) } // barcode to prefill
     val l = rememberLoad(onAuthLost = onAuthLost) { repo.products() }
     val products = (l.state as? Load.Ok)?.value.orEmpty()
+    val roleL = rememberLoad(onAuthLost = onAuthLost) { repo.role() }
+    val role = (roleL.state as? Load.Ok)?.value
 
     fun addAndReport(p: Product) {
         pos.add(p)?.let { toast(ctx, it) }
@@ -198,7 +209,16 @@ fun PosScreen(repo: Repo, shop: Shop, pos: PosState, onAuthLost: () -> Unit) {
         if (hit != null) {
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             addAndReport(hit)
-        } else toast(ctx, tr("لا يوجد منتج بهذا الباركود"))
+        } else if (role != null && role != "technician") unknownCode = code
+        else toast(ctx, tr("لا يوجد منتج بهذا الباركود"))
+    }
+
+    if (history) {
+        SalesHistoryScreen(repo, shop, onAuthLost) { changed ->
+            history = false
+            if (changed) l.reload()
+        }
+        return
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -256,7 +276,15 @@ fun PosScreen(repo: Repo, shop: Shop, pos: PosState, onAuthLost: () -> Unit) {
                     }
                 }
             } else if (pos.lines.isEmpty()) {
-                EmptyState(tr("السلة فارغة\nابحث عن منتج أو امسح الباركود"), Icons.Filled.ShoppingCart)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                    EmptyState(tr("السلة فارغة\nابحث عن منتج أو امسح الباركود"), Icons.Filled.ShoppingCart)
+                    lastSale?.id?.let { id ->
+                        OutlinedButton(onClick = { showSale = id }) {
+                            Icon(Icons.AutoMirrored.Filled.ReceiptLong, null); Spacer(Modifier.width(6.dp))
+                            Text(lastSale?.number?.let { tr("عرض آخر فاتورة N° {0}", it) } ?: tr("عرض آخر فاتورة"))
+                        }
+                    }
+                }
             } else {
                 LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     itemsIndexed(pos.lines, key = { _, it -> it.product.id }) { i, line ->
@@ -280,8 +308,11 @@ fun PosScreen(repo: Repo, shop: Shop, pos: PosState, onAuthLost: () -> Unit) {
                 Text(tr("{0} منتج", pos.lines.size), color = HP.Muted, fontWeight = FontWeight.SemiBold)
                 Text(money(pos.subtotal, cur), fontWeight = FontWeight.ExtraBold, fontSize = 24.sp, color = HP.Primary)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (pos.lines.isNotEmpty()) TextButton(onClick = { pos.lines.clear() }) { Text(tr("إفراغ"), color = HP.Danger) }
+                else OutlinedButton(onClick = { history = true }, modifier = Modifier.height(50.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.ReceiptLong, null); Spacer(Modifier.width(6.dp)); Text(tr("سجل المبيعات"))
+                }
                 Button(
                     onClick = { checkout = true }, enabled = pos.lines.isNotEmpty(),
                     modifier = Modifier.weight(1f).height(50.dp),
@@ -300,12 +331,41 @@ fun PosScreen(repo: Repo, shop: Shop, pos: PosState, onAuthLost: () -> Unit) {
         } else editIndex = null
     }
 
-    if (checkout) CheckoutDialog(repo, shop, pos, onAuthLost, onDismiss = { checkout = false }) { number ->
+    if (checkout) CheckoutDialog(repo, shop, pos, onAuthLost, onDismiss = { checkout = false }) { sale ->
+        val number = sale.number
+        lastSale = sale
         checkout = false
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         pos.lines.clear()
         toast(ctx, if (number != null) tr("تم البيع ✅ فاتورة رقم {0}", number) else tr("تم البيع ✅"))
         l.reload() // fresh stock
+    }
+
+    showSale?.let { id ->
+        SaleViewDialog(repo, shop, id, onAuthLost, onClose = { showSale = null }) { l.reload() }
+    }
+
+    unknownCode?.let { code ->
+        AlertDialog(
+            onDismissRequest = { unknownCode = null },
+            title = { Text(tr("لا يوجد منتج بهذا الباركود")) },
+            text = { Text("\u2066$code\u2069", fontWeight = FontWeight.SemiBold) },
+            confirmButton = { ActionButton(tr("إضافة كمنتج جديد"), HP.Primary) { unknownCode = null; newProduct = code } },
+            dismissButton = { TextButton(onClick = { unknownCode = null }) { Text(tr("إلغاء")) } },
+        )
+    }
+
+    newProduct?.let { code ->
+        ProductFormDialog(
+            repo, shop, null, role == "admin", onAuthLost, initialBarcode = code,
+            onDismiss = { newProduct = null },
+            // An existing product with that code or name: put it in the cart instead.
+            onOpenExisting = { p -> newProduct = null; addAndReport(p) },
+        ) { saved ->
+            newProduct = null
+            l.reload()
+            addAndReport(saved)
+        }
     }
 }
 
@@ -376,7 +436,7 @@ private class CheckoutData(val customers: List<Customer>, val balances: Map<Stri
 @Composable
 private fun CheckoutDialog(
     repo: Repo, shop: Shop, pos: PosState, onAuthLost: () -> Unit,
-    onDismiss: () -> Unit, onDone: (Long?) -> Unit,
+    onDismiss: () -> Unit, onDone: (SaleResult) -> Unit,
 ) {
     val ctx = LocalContext.current
     val cur = shop.currency
@@ -430,7 +490,7 @@ private fun CheckoutDialog(
                 pos.pending = null
                 if (found != null) {
                     toast(ctx, tr("البيعة السابقة سُجّلت فعلًا، لم تُرسل مرة ثانية."))
-                    onDone(found.number)
+                    onDone(found)
                     busy = false
                     return
                 }
@@ -457,7 +517,7 @@ private fun CheckoutDialog(
                     toast(ctx, tr("تم البيع، لكن لم تُسجَّل دفعة الدين السابق: {0}", errorText(e)))
                 }
             }
-            onDone(res.number)
+            onDone(res)
         } catch (e: Exception) {
             err = errorText(e)
         }
