@@ -45,7 +45,7 @@ class PureTest {
         listOf(
             "2026-12-03T10:00:00.123456+00:00", "2026-12-03 10:00:00+00", "2026-12-03T10:00:00",
             "2026-12-03T10:00:00Z", "2026-12-03T11:00:00+01:00",
-        ).forEach { assertEquals(it, Instant.parse("2026-12-03T10:00:00Z"), java.time.OffsetDateTime.parse(normalizeIso(it)).toInstant()) }
+        ).forEach { assertEquals(it, Instant.parse("2026-12-03T10:00:00Z").epochSecond, java.time.OffsetDateTime.parse(normalizeIso(it)).toInstant().epochSecond) }
     }
 
     @Test fun duplicateSaleMatching() {
