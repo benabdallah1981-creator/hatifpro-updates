@@ -1,5 +1,7 @@
 package com.hatifpro.companion.ui
 
+import com.hatifpro.companion.data.waPhone
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement

@@ -191,7 +191,7 @@ class Repo(val sb: Supabase) {
         for (c in cands) {
             val its = sb.select("sale_items", "select=*&sale_id=eq.${Supabase.enc(c.s("id"))}")
             val got = its.groupBy { it.s("product_id") }.mapValues { e -> e.value.sumOf { it.d("qty") } }
-            if (got.keys == items.keys && got.all { (k, v) -> Math.abs(v - (items[k] ?: 0.0)) < 0.001 }) {
+            if (sameItems(got, items)) {
                 return SaleResult(c.s("id"), if (c.isNull("number")) null else c.optLong("number"))
             }
         }
@@ -439,22 +439,9 @@ class Repo(val sb: Supabase) {
         sb.rpc("delete_sale", JSONObject().put("p_id", before.sale.id).put("p_restock", restock))
     }
 
-    private fun sameSale(a: SaleFull, b: SaleFull): Boolean {
-        fun close(x: Double, y: Double) = Math.abs(x - y) < 0.005
-        val sa = a.sale; val sb2 = b.sale
-        if (sa.customerId != sb2.customerId || sa.method != sb2.method) return false
-        if (!close(sa.total, sb2.total) || !close(sa.paid, sb2.paid) || !close(sa.discount, sb2.discount)) return false
-        fun key(l: List<SaleLine>) = l.map { "${it.productId}|${it.name}|${it.qty}|${"%.2f".format(java.util.Locale.US, it.unitPrice)}" }.sorted()
-        return key(a.lines) == key(b.lines)
-    }
-
     // ---------- Products (same fields and checks as the desktop product form) ----------
 
-    /** Next free automatic code "P0001", like the desktop's nextCodes(). */
-    fun nextSku(all: List<Product>): String {
-        val max = all.mapNotNull { Regex("^P(\\d+)$", RegexOption.IGNORE_CASE).find(it.sku)?.groupValues?.get(1)?.toLongOrNull() }.maxOrNull() ?: 0
-        return "P" + (max + 1).toString().padStart(4, '0')
-    }
+    fun nextSku(all: List<Product>): String = com.hatifpro.companion.data.nextSku(all.map { it.sku })
 
     /** All products, archived included, for the duplicate check (the desktop checks them all). */
     suspend fun allProducts(): List<Product> = sb.select("products", "select=*").map { it.toProduct() }
@@ -478,7 +465,7 @@ class Repo(val sb: Supabase) {
         }
         val now = sb.single("products", "select=*&id=eq.${Supabase.enc(before.id)}")?.toProduct()
             ?: throw ApiException(0, "PRODUCT_GONE")
-        if (now.copy(qty = 0.0) != before.copy(qty = 0.0)) throw ApiException(0, "PRODUCT_CHANGED")
+        if (productChanged(before, now)) throw ApiException(0, "PRODUCT_CHANGED")
         row.remove("qty")
         sb.update("products", before.id, row)
         return (sb.single("products", "select=*&id=eq.${Supabase.enc(before.id)}") ?: throw ApiException(0, "PRODUCT_GONE")).toProduct()
@@ -622,12 +609,6 @@ class Repo(val sb: Supabase) {
     }
 
     companion object {
-        /** PostgREST returns e.g. 2026-12-03T10:00:00.123456+00:00 — make it Instant-parseable. */
-        fun normalizeIso(s: String): String {
-            var t = s.trim().replace(' ', 'T')
-            if (Regex("[+-]\\d\\d$").containsMatchIn(t)) t += ":00"
-            if (!t.endsWith("Z") && !Regex("[+-]\\d\\d:\\d\\d$").containsMatchIn(t)) t += "Z"
-            return t
-        }
+        fun normalizeIso(s: String): String = com.hatifpro.companion.data.normalizeIso(s)
     }
 }

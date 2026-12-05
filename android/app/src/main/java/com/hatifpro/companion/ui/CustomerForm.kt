@@ -37,10 +37,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hatifpro.companion.data.Customer
 import com.hatifpro.companion.data.Repo
+import com.hatifpro.companion.data.phoneKey
 import kotlinx.coroutines.launch
 
-/** Last 9 digits of a phone number, so 0661…, +213661… and 213661… compare equal. */
-private fun phoneKey(p: String): String = p.filter { it.isDigit() }.takeLast(9)
 
 /**
  * "New customer" form with the desktop fields (name, phone, address, credit limit for the

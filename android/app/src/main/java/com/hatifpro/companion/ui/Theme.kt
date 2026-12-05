@@ -1,5 +1,7 @@
 package com.hatifpro.companion.ui
 
+import com.hatifpro.companion.data.waPhone
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -120,19 +122,6 @@ fun statusColors(s: String): Pair<Color, Color> = when (s) {
     "cancelled" -> HP.Danger50 to HP.Danger
     "waiting_parts" -> HP.Warning50 to HP.Warning
     else -> HP.Primary50 to HP.Primary
-}
-
-/** Same normalisation as the desktop's App.waPhone (Algerian numbers → 213…). */
-fun waPhone(raw: String): String {
-    var d = raw.split(Regex("[/,;|]")).first().filter { it.isDigit() }
-    if (d.startsWith("00")) d = d.drop(2)
-    return when {
-        d.startsWith("213") -> if (d.length >= 11) d else ""
-        d.length == 10 && d.startsWith("0") -> "213" + d.drop(1)
-        d.length == 9 && d.first() in "567" -> "213$d"
-        d.length >= 10 -> d
-        else -> ""
-    }
 }
 
 fun openWhatsApp(ctx: Context, phone: String, text: String) {

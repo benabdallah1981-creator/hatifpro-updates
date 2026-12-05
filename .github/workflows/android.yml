@@ -61,7 +61,8 @@ jobs:
       - name: Build APK
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease
+          # Unit tests first: a failing test stops the build, so nothing is published.
+          ./gradlew --no-daemon testReleaseUnitTest assembleRelease
           mkdir -p out
           cp app/build/outputs/apk/release/app-release.apk "out/HatifPro-Companion-${HP_VERSION_NAME}.apk"
 

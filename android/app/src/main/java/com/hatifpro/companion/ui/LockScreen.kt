@@ -1,5 +1,8 @@
 package com.hatifpro.companion.ui
 
+import android.content.Intent
+import com.hatifpro.companion.data.CrashLog
+
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.biometric.BiometricManager
@@ -327,6 +330,7 @@ fun SecuritySettings(lock: AppLock, shopName: String, onClose: () -> Unit) {
     var timeout by remember { mutableStateOf(lock.timeoutSec) }
     var step by remember { mutableStateOf("menu") } // menu | verify | newpin
     var checking by remember { mutableStateOf(false) }
+    var crashes by remember { mutableStateOf(CrashLog.count()) }
     val scope = rememberCoroutineScope()
     var entered by remember { mutableStateOf("") }
     var err by remember { mutableStateOf(false) }
@@ -400,6 +404,21 @@ fun SecuritySettings(lock: AppLock, shopName: String, onClose: () -> Unit) {
                                 onClick = { lock.timeoutSec = sec; timeout = sec },
                                 label = { Text(label) },
                             )
+                        }
+                    }
+                    HorizontalDivider()
+                    Text(tr("سجل الأعطال"), fontWeight = FontWeight.SemiBold)
+                    if (crashes == 0) Text(tr("لا توجد أعطال مسجّلة ✅"), color = HP.Muted, fontSize = 12.sp)
+                    else {
+                        Text(tr("توقف التطبيق فجأة {0} مرة. السجل محفوظ على هذا الهاتف فقط؛ أرسله لمن يصلح التطبيق.", crashes), fontSize = 12.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = {
+                                val i = Intent(Intent.ACTION_SEND).setType("text/plain")
+                                    .putExtra(Intent.EXTRA_SUBJECT, "HatifPro Companion — crash log")
+                                    .putExtra(Intent.EXTRA_TEXT, CrashLog.text())
+                                runCatching { ctx.startActivity(Intent.createChooser(i, tr("مشاركة"))) }
+                            }) { Text(tr("مشاركة")) }
+                            TextButton(onClick = { CrashLog.clear(); crashes = 0 }) { Text(tr("مسح"), color = HP.Danger) }
                         }
                     }
                     HorizontalDivider()

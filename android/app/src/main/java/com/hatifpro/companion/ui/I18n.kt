@@ -448,4 +448,8 @@ private val TR: Map<String, Array<String>> = mapOf(
     "يصلح أيضاً لـ" to arrayOf("Compatible aussi avec", "Also fits"),
     "يصلح أيضاً لـ (موديلات، مفصولة بفاصلة)" to arrayOf("Compatible aussi avec (modèles, séparés par des virgules)", "Also fits (models, comma-separated)"),
     "يوجد منتج بنفس الاسم، لا يمكن إدخاله مرة أخرى" to arrayOf("Un article porte déjà ce nom, impossible de l'ajouter à nouveau", "A product with this name already exists; it cannot be added again"),
+    "توقف التطبيق فجأة {0} مرة. السجل محفوظ على هذا الهاتف فقط؛ أرسله لمن يصلح التطبيق." to arrayOf("L'application s'est arrêtée {0} fois. Le journal reste sur ce téléphone ; envoyez-le à la personne qui maintient l'application.", "The app stopped unexpectedly {0} time(s). The log stays on this phone; send it to whoever maintains the app."),
+    "سجل الأعطال" to arrayOf("Journal des plantages", "Crash log"),
+    "لا توجد أعطال مسجّلة ✅" to arrayOf("Aucun plantage enregistré ✅", "No crashes recorded ✅"),
+    "مشاركة" to arrayOf("Partager", "Share"),
 )
