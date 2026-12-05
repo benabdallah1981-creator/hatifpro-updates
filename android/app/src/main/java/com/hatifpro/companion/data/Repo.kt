@@ -148,21 +148,40 @@ class Repo(val sb: Supabase) {
         OffsetDateTime.parse(normalizeIso(iso)).atZoneSameInstant(zone).toLocalDate()
     } catch (_: Exception) { null }
 
-    suspend fun shop(): Shop? = sb.single("shops", "select=*")?.let {
-        Shop(
-            it.s("id"), it.s("name"), it.s("phone"), it.s("currency").ifBlank { "دج" },
-            sellerCanEditSales = it.optBoolean("seller_can_edit_sales", false),
-            sellerCanDeleteSales = it.optBoolean("seller_can_delete_sales", false),
-        )
+    suspend fun shop(): Shop? = sb.selectCached("shops", "select=*", 1).firstOrNull()?.toShop()
+
+    // ---------- Copies kept on the phone, shown at once while the fresh data loads ----------
+    fun cachedShop(): Shop? = sb.cached("shops", "select=*", 1)?.firstOrNull()?.toShop()
+    fun cachedProducts(): List<Product>? =
+        sb.cached("products", "select=*&order=name.asc")?.filter { !it.optBoolean("archived", false) }?.map { it.toProduct() }
+    fun cachedCustomers(): Map<String, Customer>? = sb.cached("customers", "select=*&order=name.asc")?.let { toCustomers(it) }
+    fun cachedRepairs(filter: String): List<Repair>? = sb.cached("repairs", repairsQuery(filter), repairsMax(filter))?.map { it.toRepair() }
+    fun cachedBalances(kind: String): List<Balance>? {
+        val (view, table) = balanceTables(kind)
+        val bal = sb.cached(view, "select=*&balance=gt.0") ?: return null
+        val people = sb.cached(table, "select=*") ?: return null
+        return toBalances(bal, people)
     }
+    fun cachedDashboard(): Dashboard? = Cache.peekText("dashboard|${sb.baseUrl}|${sb.userId}")?.let { runCatching { dashboardFromJson(JSONObject(it)) }.getOrNull() }
+
+    private fun JSONObject.toShop() = Shop(
+        s("id"), s("name"), s("phone"), s("currency").ifBlank { "دج" },
+        sellerCanEditSales = optBoolean("seller_can_edit_sales", false),
+        sellerCanDeleteSales = optBoolean("seller_can_delete_sales", false),
+    )
+
+    /** Small request to learn whether the server can be reached (updates the offline banner). */
+    suspend fun ping() { sb.select("shops", "select=id", 1) }
+
+    fun cachedRole(): String? = sb.cached("profiles", "select=*&id=eq.${Supabase.enc(sb.userId)}", 1)?.firstOrNull()?.s("role")?.ifBlank { null }
 
     /** "admin" or "seller" (desktop roles). */
     suspend fun role(): String =
-        sb.single("profiles", "select=*&id=eq.${Supabase.enc(sb.userId)}")?.s("role")?.ifBlank { null } ?: "seller"
+        sb.selectCached("profiles", "select=*&id=eq.${Supabase.enc(sb.userId)}", 1).firstOrNull()?.s("role")?.ifBlank { null } ?: "seller"
 
     /** Current customer balances (positive = owes us), for the credit-limit check. */
     suspend fun customerBalances(): Map<String, Double> =
-        sb.select("customer_balances", "select=*").associate { it.s("id") to it.d("balance") }
+        sb.selectCached("customer_balances", "select=*").associate { it.s("id") to it.d("balance") }
 
     /**
      * Same call as the desktop POS: rpc create_sale(p) — the server checks stock, decrements it,
@@ -296,9 +315,9 @@ class Repo(val sb: Supabase) {
      */
     suspend fun customerStatement(customerId: String): List<StmtRow> = coroutineScope {
         val id = Supabase.enc(customerId)
-        val sales = async { sb.select("sales", "select=*&customer_id=eq.$id&order=created_at.asc") }
-        val repairs = async { sb.select("repairs", "select=*&customer_id=eq.$id&status=eq.delivered") }
-        val pays = async { sb.select("payments", "select=*&party_id=eq.$id&party_type=eq.customer&order=created_at.asc") }
+        val sales = async { sb.selectCached("sales", "select=*&customer_id=eq.$id&order=created_at.asc") }
+        val repairs = async { sb.selectCached("repairs", "select=*&customer_id=eq.$id&status=eq.delivered") }
+        val pays = async { sb.selectCached("payments", "select=*&party_id=eq.$id&party_type=eq.customer&order=created_at.asc") }
         data class Raw(val date: String, val k: Int, val label: String, val debit: Double, val credit: Double, val saleId: String?)
         val raw = ArrayList<Raw>()
         sales.await().forEach {
@@ -356,7 +375,7 @@ class Repo(val sb: Supabase) {
     }
 
     suspend fun profileName(): String? =
-        sb.single("profiles", "select=*&id=eq.${Supabase.enc(sb.userId)}")?.s("full_name")
+        sb.selectCached("profiles", "select=*&id=eq.${Supabase.enc(sb.userId)}", 1).firstOrNull()?.s("full_name")
 
     /**
      * New customer, same fields as the desktop form (name required; credit limit only when > 0).
@@ -390,17 +409,19 @@ class Repo(val sb: Supabase) {
 
     // ---------- Sales history (same RPCs as the desktop "المبيعات" page) ----------
 
-    /** Sales created from [from] (inclusive) to [to] (exclusive), newest first, with their lines. */
+    /** Sales created from [from] (inclusive) to [to] (exclusive), newest first (lines are loaded apart). */
     suspend fun salesBetween(from: LocalDate, to: LocalDate): SalesPage = coroutineScope {
         val range = "created_at=gte.${Supabase.enc(startOf(from))}&created_at=lt.${Supabase.enc(startOf(to))}"
-        val sales = async { sb.select("sales", "select=*&$range&order=created_at.desc").map { it.toSaleRow() } }
+        val sales = async { sb.selectCached("sales", "select=*&$range&order=created_at.desc").map { it.toSaleRow() } }
         val cust = async { customers() }
-        val list = sales.await()
-        val lines = list.map { it.id }.filter { it.isNotBlank() }.chunked(80).flatMap { chunk ->
-            sb.select("sale_items", "select=*&sale_id=in.(" + chunk.joinToString(",") + ")")
-        }.groupBy({ it.s("sale_id") }, { it.toSaleLine() })
-        SalesPage(list, lines, cust.await())
+        SalesPage(sales.await(), emptyMap(), cust.await())
     }
+
+    /** Lines of many invoices, for product search and profit in the sales history. */
+    suspend fun linesOf(saleIds: List<String>): Map<String, List<SaleLine>> =
+        saleIds.filter { it.isNotBlank() }.chunked(80).flatMap { chunk ->
+            sb.selectCached("sale_items", "select=*&sale_id=in.(" + chunk.joinToString(",") + ")")
+        }.groupBy({ it.s("sale_id") }, { it.toSaleLine() })
 
     suspend fun saleFull(id: String): SaleFull? = coroutineScope {
         val e = Supabase.enc(id)
@@ -476,16 +497,17 @@ class Repo(val sb: Supabase) {
             Customer(it.s("id"), it.s("name"), it.s("phone"), creditLimit = it.d("credit_limit"), archived = it.optBoolean("archived", false))
         }
 
-    suspend fun customers(): Map<String, Customer> =
-        sb.select("customers", "select=*&order=name.asc").associate {
-            it.s("id") to Customer(
-                it.s("id"), it.s("name"), it.s("phone"),
-                creditLimit = it.d("credit_limit"), archived = it.optBoolean("archived", false),
-            )
-        }
+    suspend fun customers(): Map<String, Customer> = toCustomers(sb.selectCached("customers", "select=*&order=name.asc"))
+
+    private fun toCustomers(rows: List<JSONObject>): Map<String, Customer> = rows.associate {
+        it.s("id") to Customer(
+            it.s("id"), it.s("name"), it.s("phone"),
+            creditLimit = it.d("credit_limit"), archived = it.optBoolean("archived", false),
+        )
+    }
 
     suspend fun products(): List<Product> =
-        sb.select("products", "select=*&order=name.asc").filter { !it.optBoolean("archived", false) }.map { it.toProduct() }
+        sb.selectCached("products", "select=*&order=name.asc").filter { !it.optBoolean("archived", false) }.map { it.toProduct() }
 
     /** Current state of the given products (archived ones included, so they can be reported). */
     suspend fun productsByIds(ids: List<String>): Map<String, Pair<Product, Boolean>> =
@@ -493,7 +515,34 @@ class Repo(val sb: Supabase) {
             sb.select("products", "select=*&id=in.(" + chunk.joinToString(",") + ")")
         }.associate { it.s("id") to (it.toProduct() to it.optBoolean("archived", false)) }
 
-    suspend fun dashboard(): Dashboard = coroutineScope {
+    /** Fresh figures; without a connection, the last ones kept on the phone. */
+    suspend fun dashboard(): Dashboard {
+        val key = "dashboard|${sb.baseUrl}|${sb.userId}"
+        return try {
+            dashboardLive().also { Cache.putText(key, dashboardToJson(it).toString()) }
+        } catch (e: ApiException) {
+            if (e.status == 0) cachedDashboard() ?: throw e else throw e
+        }
+    }
+
+    private fun dashboardToJson(d: Dashboard): JSONObject = JSONObject()
+        .put("salesTotal", d.salesTotal).put("cashToday", d.cashToday).put("salesCount", d.salesCount)
+        .put("salesProfit", d.salesProfit).put("repairsProfit", d.repairsProfit).put("deliveredCount", d.deliveredCount)
+        .put("usedProfit", d.usedProfit).put("expenses", d.expenses).put("openRepairs", d.openRepairs)
+        .put("readyRepairs", d.readyRepairs).put("lowStock", d.lowStock).put("customersDebt", d.customersDebt)
+        .put("week", JSONArray().apply { d.week.forEach { put(JSONObject().put("day", it.day.toString()).put("total", it.total)) } })
+
+    private fun dashboardFromJson(o: JSONObject): Dashboard {
+        val w = o.getJSONArray("week")
+        return Dashboard(
+            o.getDouble("salesTotal"), o.getDouble("cashToday"), o.getInt("salesCount"), o.getDouble("salesProfit"),
+            o.getDouble("repairsProfit"), o.getInt("deliveredCount"), o.getDouble("usedProfit"), o.getDouble("expenses"),
+            o.getInt("openRepairs"), o.getInt("readyRepairs"), o.getInt("lowStock"), o.getDouble("customersDebt"),
+            List(w.length()) { DaySales(LocalDate.parse(w.getJSONObject(it).getString("day")), w.getJSONObject(it).getDouble("total")) },
+        )
+    }
+
+    private suspend fun dashboardLive(): Dashboard = coroutineScope {
         val today = LocalDate.now(zone)
         val from = Supabase.enc(startOf(today))
         val weekFrom = today.minusDays(6)
@@ -552,19 +601,19 @@ class Repo(val sb: Supabase) {
     }
 
     /** filter: "open" | "ready" | "all" */
-    suspend fun repairs(filter: String): List<Repair> {
-        val q = when (filter) {
-            "open" -> "&status=not.in.(delivered,cancelled)"
-            "ready" -> "&status=eq.ready"
-            else -> ""
-        }
-        val max = if (filter == "all") 500 else Int.MAX_VALUE
-        return sb.select("repairs", "select=*&order=created_at.desc$q", max).map { it.toRepair() }
+    suspend fun repairs(filter: String): List<Repair> =
+        sb.selectCached("repairs", repairsQuery(filter), repairsMax(filter)).map { it.toRepair() }
+
+    private fun repairsQuery(filter: String) = "select=*&order=created_at.desc" + when (filter) {
+        "open" -> "&status=not.in.(delivered,cancelled)"
+        "ready" -> "&status=eq.ready"
+        else -> ""
     }
+    private fun repairsMax(filter: String) = if (filter == "all") 500 else Int.MAX_VALUE
 
     /** Technician names already used, for suggestions in the intake form. */
     suspend fun technicians(): List<String> =
-        sb.select("repairs", "select=technician&order=created_at.desc", max = 500)
+        sb.selectCached("repairs", "select=technician&order=created_at.desc", max = 500)
             .map { it.s("technician").trim() }.filter { it.isNotEmpty() }.distinct()
 
     /**
@@ -607,15 +656,15 @@ class Repo(val sb: Supabase) {
     }
 
     suspend fun repair(id: String): Repair? =
-        sb.single("repairs", "select=*&id=eq.${Supabase.enc(id)}")?.toRepair()
+        sb.selectCached("repairs", "select=*&id=eq.${Supabase.enc(id)}", 1).firstOrNull()?.toRepair()
 
     suspend fun repairParts(id: String): List<RepairPart> =
-        sb.select("repair_parts", "select=*&repair_id=eq.${Supabase.enc(id)}").map {
+        sb.selectCached("repair_parts", "select=*&repair_id=eq.${Supabase.enc(id)}").map {
             RepairPart(it.s("name"), it.d("qty"), it.d("unit_price"))
         }
 
     suspend fun repairDeposits(id: String): Double =
-        sb.select("payments", "select=*&ref_type=eq.repair&ref_id=eq.${Supabase.enc(id)}").sumOf { it.d("amount") }
+        sb.selectCached("payments", "select=*&ref_type=eq.repair&ref_id=eq.${Supabase.enc(id)}").sumOf { it.d("amount") }
 
     /** Same patch the desktop sends: status (+ ready_at the first time it becomes ready). */
     /**
@@ -639,14 +688,18 @@ class Repo(val sb: Supabase) {
 
     /** kind: "customer" | "supplier"; positive balance = they owe / we owe. */
     suspend fun balances(kind: String): List<Balance> = coroutineScope {
-        val view = if (kind == "supplier") "supplier_balances" else "customer_balances"
-        val table = if (kind == "supplier") "suppliers" else "customers"
-        val bal = async { sb.select(view, "select=*&balance=gt.0") }
-        val people = async {
-            sb.select(table, "select=*").associateBy { it.s("id") }
-        }
-        val p = people.await()
-        bal.await().map {
+        val (view, table) = balanceTables(kind)
+        val bal = async { sb.selectCached(view, "select=*&balance=gt.0") }
+        val people = async { sb.selectCached(table, "select=*") }
+        toBalances(bal.await(), people.await())
+    }
+
+    private fun balanceTables(kind: String) =
+        if (kind == "supplier") "supplier_balances" to "suppliers" else "customer_balances" to "customers"
+
+    private fun toBalances(bal: List<JSONObject>, people: List<JSONObject>): List<Balance> {
+        val p = people.associateBy { it.s("id") }
+        return bal.map {
             val who = p[it.s("id")]
             Balance(it.s("id"), who?.s("name") ?: "—", who?.s("phone") ?: "", it.d("balance"))
         }.filter { it.balance > 0.009 }.sortedByDescending { it.balance }

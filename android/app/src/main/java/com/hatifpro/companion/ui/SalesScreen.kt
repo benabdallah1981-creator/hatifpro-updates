@@ -136,6 +136,10 @@ fun SalesHistoryScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit, onClose: 
     }
     val roleL = rememberLoad(onAuthLost = onAuthLost) { repo.role() }
     val perms = salePerms((roleL.state as? Load.Ok)?.value, shop)
+    // Items come after the list, so the invoices show at once.
+    val ids = (l.state as? Load.Ok)?.value?.sales?.map { it.id }
+    val linesL = rememberLoad(ids, onAuthLost = onAuthLost) { if (ids == null) emptyMap() else repo.linesOf(ids) }
+    val allLines = (linesL.state as? Load.Ok)?.value.orEmpty()
 
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
@@ -160,13 +164,13 @@ fun SalesHistoryScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit, onClose: 
             fun custName(s: SaleRow) = s.customerId?.let { page.customers[it]?.name } ?: tr("زبون عابر")
             val shown = page.sales.filter { s ->
                 n.isEmpty() || listOf(
-                    s.number.toString(), custName(s), page.lines[s.id].orEmpty().joinToString(" ") { it.name },
+                    s.number.toString(), custName(s), allLines[s.id].orEmpty().joinToString(" ") { it.name },
                 ).joinToString(" ").lowercase().contains(n)
             }
             val total = shown.sumOf { it.total }
             val rest = shown.sumOf { (it.total - it.paid).coerceAtLeast(0.0) }
             val profit = shown.sumOf { s ->
-                page.lines[s.id].orEmpty().sumOf { (it.unitPrice - (it.unitCost ?: 0.0)) * it.qty } - s.discount
+                allLines[s.id].orEmpty().sumOf { (it.unitPrice - (it.unitCost ?: 0.0)) * it.qty } - s.discount
             }
             PullToRefreshBox(isRefreshing = l.refreshing, onRefresh = l.reload, modifier = Modifier.fillMaxSize()) {
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -180,7 +184,7 @@ fun SalesHistoryScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit, onClose: 
                                 Text(money(total, cur), fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = HP.Primary)
                             }
                             Column(horizontalAlignment = Alignment.End) {
-                                if (perms.isAdmin) Text(tr("الربح: {0}", money(profit, cur)), color = HP.Success, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                if (perms.isAdmin && linesL.state is Load.Ok) Text(tr("الربح: {0}", money(profit, cur)), color = HP.Success, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                 if (rest > 0.009) Text(tr("غير مدفوع: {0}", money(rest, cur)), color = HP.Danger, fontSize = 13.sp)
                             }
                         }
@@ -195,7 +199,7 @@ fun SalesHistoryScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit, onClose: 
                                 }
                                 Text(bidi(custName(s)), fontWeight = FontWeight.SemiBold, maxLines = 1)
                                 Text(
-                                    page.lines[s.id].orEmpty().joinToString("، ") { bidi(it.name) },
+                                    allLines[s.id].orEmpty().joinToString("، ") { bidi(it.name) },
                                     color = HP.Muted, fontSize = 12.sp, maxLines = 1,
                                 )
                                 Row(verticalAlignment = Alignment.CenterVertically) {

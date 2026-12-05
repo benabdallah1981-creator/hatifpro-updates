@@ -63,8 +63,8 @@ fun InventoryScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
     var form by remember { mutableStateOf<Pair<Product?, String>?>(null) }
     var formKey by remember { mutableStateOf(0) }
     var unknownCode by remember { mutableStateOf<String?>(null) }
-    val l = rememberLoad(onAuthLost = onAuthLost) { repo.products() }
-    val roleL = rememberLoad(onAuthLost = onAuthLost) { repo.role() }
+    val l = rememberLoad(onAuthLost = onAuthLost, initial = { repo.cachedProducts() }) { repo.products() }
+    val roleL = rememberLoad(onAuthLost = onAuthLost, initial = { repo.cachedRole() }) { repo.role() }
     val role = (roleL.state as? Load.Ok)?.value
     val isAdmin = role == "admin"
     // Desktop: everyone except the technician can add and edit products.

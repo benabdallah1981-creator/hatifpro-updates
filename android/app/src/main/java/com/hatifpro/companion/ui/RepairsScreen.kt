@@ -81,7 +81,9 @@ fun RepairsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
     var q by rememberSaveable { mutableStateOf("") }
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     var intake by remember { mutableStateOf(false) }
-    val l = rememberLoad(filter, onAuthLost = onAuthLost) {
+    val l = rememberLoad(filter, onAuthLost = onAuthLost, initial = {
+        repo.cachedRepairs(filter)?.let { r -> repo.cachedCustomers()?.let { c -> RepairsData(r, c) } }
+    }) {
         coroutineScope {
             val r = async { repo.repairs(filter) }
             val c = async { repo.customers() }

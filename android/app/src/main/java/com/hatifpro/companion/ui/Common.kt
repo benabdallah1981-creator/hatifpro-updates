@@ -65,11 +65,16 @@ sealed interface Load<out T> {
 
 class Loader<T>(val state: Load<T>, val reload: () -> Unit, val refreshing: Boolean)
 
-/** Loads [block] on first composition and whenever [keys] change or reload() is called. */
+/**
+ * Loads [block] on first composition and whenever [keys] change or reload() is called.
+ * [initial] (the copy kept on the phone) is shown at once while the fresh data loads.
+ */
 @Composable
-fun <T> rememberLoad(vararg keys: Any?, onAuthLost: () -> Unit = {}, block: suspend () -> T): Loader<T> {
+fun <T> rememberLoad(vararg keys: Any?, onAuthLost: () -> Unit = {}, initial: (() -> T?)? = null, block: suspend () -> T): Loader<T> {
     var tick by remember { mutableIntStateOf(0) }
-    var state by remember(*keys) { mutableStateOf<Load<T>>(Load.Loading) }
+    var state by remember(*keys) {
+        mutableStateOf<Load<T>>(runCatching { initial?.invoke() }.getOrNull()?.let { Load.Ok(it) } ?: Load.Loading)
+    }
     var refreshing by remember { mutableStateOf(false) }
     LaunchedEffect(tick, *keys) {
         refreshing = true

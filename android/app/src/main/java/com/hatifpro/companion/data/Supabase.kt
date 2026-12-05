@@ -71,6 +71,7 @@ class Supabase(context: Context) {
     }
 
     fun signOut() {
+        Cache.clear()
         prefs.edit().remove("access").remove("refresh").remove("s_access").remove("s_refresh")
             .remove("exp").remove("uid").apply()
     }
@@ -144,9 +145,11 @@ class Supabase(context: Context) {
             val code = c.responseCode
             val stream = if (code in 200..299) c.inputStream else c.errorStream
             val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            Net.ok()
             if (code !in 200..299) throw ApiException(code, errorMessage(text, code))
             text
         } catch (e: IOException) {
+            Net.failed()
             throw ApiException(0, "NETWORK")
         } finally {
             c.disconnect()
@@ -177,6 +180,24 @@ class Supabase(context: Context) {
         }
         return out
     }
+
+    /**
+     * Like [select], and the answer is kept on the phone. Without a connection the last kept
+     * answer is returned instead (if there is one). For screens only, never for safety checks.
+     */
+    suspend fun selectCached(table: String, query: String = "select=*", max: Int = Int.MAX_VALUE): List<JSONObject> {
+        val key = cacheKey(table, query, max)
+        return try {
+            select(table, query, max).also { Cache.put(key, it) }
+        } catch (e: ApiException) {
+            if (e.status == 0) Cache.peek(key) ?: throw e else throw e
+        }
+    }
+
+    fun cached(table: String, query: String = "select=*", max: Int = Int.MAX_VALUE): List<JSONObject>? =
+        Cache.peek(cacheKey(table, query, max))
+
+    private fun cacheKey(table: String, query: String, max: Int) = "$baseUrl|$userId|$table?$query#$max"
 
     suspend fun single(table: String, query: String): JSONObject? = select(table, query, max = 1).firstOrNull()
 

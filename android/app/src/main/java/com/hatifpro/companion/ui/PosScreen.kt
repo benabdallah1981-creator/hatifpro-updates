@@ -1,5 +1,17 @@
 package com.hatifpro.companion.ui
 
+import androidx.compose.material.icons.filled.CloudUpload
+
+import com.hatifpro.companion.data.Net
+
+import com.hatifpro.companion.data.sameItems
+
+import com.hatifpro.companion.data.QLine
+
+import com.hatifpro.companion.data.QueuedSale
+
+import com.hatifpro.companion.data.SaleQueue
+
 import androidx.compose.material3.OutlinedButton
 
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
@@ -193,10 +205,11 @@ fun PosScreen(repo: Repo, shop: Shop, pos: PosState, onAuthLost: () -> Unit) {
     var lastSale by remember { mutableStateOf<SaleResult?>(null) }
     var showSale by remember { mutableStateOf<String?>(null) }
     var unknownCode by remember { mutableStateOf<String?>(null) }
+    var showQueue by remember { mutableStateOf(false) }
     var newProduct by remember { mutableStateOf<String?>(null) } // barcode to prefill
-    val l = rememberLoad(onAuthLost = onAuthLost) { repo.products() }
+    val l = rememberLoad(onAuthLost = onAuthLost, initial = { repo.cachedProducts() }) { repo.products() }
     val products = (l.state as? Load.Ok)?.value.orEmpty()
-    val roleL = rememberLoad(onAuthLost = onAuthLost) { repo.role() }
+    val roleL = rememberLoad(onAuthLost = onAuthLost, initial = { repo.cachedRole() }) { repo.role() }
     val role = (roleL.state as? Load.Ok)?.value
 
     fun addAndReport(p: Product) {
@@ -298,6 +311,27 @@ fun PosScreen(repo: Repo, shop: Shop, pos: PosState, onAuthLost: () -> Unit) {
             }
         }
 
+        // Sales made without a connection, waiting to be sent.
+        val waiting = SaleQueue.of(repo.sb.baseUrl)
+        if (waiting.isNotEmpty()) {
+            val failed = waiting.count { it.error != null }
+            Row(
+                Modifier.fillMaxWidth().background(if (failed > 0) HP.Danger50 else HP.Warning50)
+                    .clickable { showQueue = true }.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (SaleQueue.sending) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                else Icon(Icons.Filled.CloudUpload, null, tint = if (failed > 0) HP.Danger else HP.Warning)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    tr("{0} بيعة بانتظار الإرسال", waiting.size) + if (failed > 0) "  •  " + tr("{0} مرفوضة", failed) else "",
+                    color = if (failed > 0) HP.Danger else HP.Warning, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(tr("عرض"), color = HP.Primary, fontSize = 13.sp)
+            }
+        }
+
         // Totals bar: fixed at the bottom, tinted so the amount stands out.
         HorizontalDivider(color = HP.Border)
         Column(
@@ -331,7 +365,15 @@ fun PosScreen(repo: Repo, shop: Shop, pos: PosState, onAuthLost: () -> Unit) {
         } else editIndex = null
     }
 
-    if (checkout) CheckoutDialog(repo, shop, pos, onAuthLost, onDismiss = { checkout = false }) { sale ->
+    if (checkout) CheckoutDialog(
+        repo, shop, pos, onAuthLost, onDismiss = { checkout = false },
+        onQueued = {
+            checkout = false
+            pos.lines.clear()
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            toast(ctx, tr("حُفظت البيعة ⏳ وستُرسل عند عودة الاتصال"))
+        },
+    ) { sale ->
         val number = sale.number
         lastSale = sale
         checkout = false
@@ -340,6 +382,8 @@ fun PosScreen(repo: Repo, shop: Shop, pos: PosState, onAuthLost: () -> Unit) {
         toast(ctx, if (number != null) tr("تم البيع ✅ فاتورة رقم {0}", number) else tr("تم البيع ✅"))
         l.reload() // fresh stock
     }
+
+    if (showQueue) QueueDialog(repo, shop, pos, onDismiss = { showQueue = false })
 
     showSale?.let { id ->
         SaleViewDialog(repo, shop, id, onAuthLost, onClose = { showSale = null }) { l.reload() }
@@ -436,7 +480,7 @@ private class CheckoutData(val customers: List<Customer>, val balances: Map<Stri
 @Composable
 private fun CheckoutDialog(
     repo: Repo, shop: Shop, pos: PosState, onAuthLost: () -> Unit,
-    onDismiss: () -> Unit, onDone: (SaleResult) -> Unit,
+    onDismiss: () -> Unit, onQueued: () -> Unit = {}, onDone: (SaleResult) -> Unit,
 ) {
     val ctx = LocalContext.current
     val cur = shop.currency
@@ -457,6 +501,8 @@ private fun CheckoutDialog(
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
     var limitAck by remember { mutableStateOf(false) }
+    // Shown after a connection problem: keep the sale on the phone and send it later.
+    var canQueue by remember { mutableStateOf(false) }
 
     val subtotal = pos.subtotal
     val disc = discount.toNum()?.coerceAtLeast(0.0) ?: 0.0
@@ -520,8 +566,28 @@ private fun CheckoutDialog(
             onDone(res)
         } catch (e: Exception) {
             err = errorText(e)
+            canQueue = e is ApiException && isConnectionError(e)
         }
         busy = false
+    }
+
+    /** Puts the sale in the waiting queue (sent automatically when the connection is back). */
+    fun queueIt() {
+        val c = customer
+        val lines = pos.lines.toList()
+        val items = lines.groupBy { it.product.id }.mapValues { e -> e.value.sumOf { it.qty } }
+        // An unconfirmed attempt of this same cart: keep its snapshot so the sender checks it first.
+        val pd = pos.pending?.takeIf { it.customerId == c?.id && Math.abs(it.total - total) < 0.01 && sameItems(it.items, items) }
+        SaleQueue.add(
+            QueuedSale(
+                SaleQueue.newId(), repo.sb.baseUrl, System.currentTimeMillis(), c?.id, c?.name,
+                disc, minOf(paid, total), total, method,
+                lines.map { QLine(it.product.id, it.product.name, it.qty, it.unitPrice) },
+                since = pd?.since, known = pd?.known,
+            )
+        )
+        if (pd != null) pos.pending = null
+        onQueued()
     }
 
     changes?.let { list ->
@@ -617,6 +683,16 @@ private fun CheckoutDialog(
                     color = HP.Danger, fontSize = 12.sp,
                 )
                 err?.let { Text(it, color = HP.Danger) }
+                if (canQueue && !busy) {
+                    OutlinedButton(onClick = { queueIt() }, modifier = Modifier.fillMaxWidth()) {
+                        Text(tr("حفظ للإرسال عند عودة الاتصال"))
+                    }
+                    Text(
+                        tr("تُحفظ البيعة على الهاتف وتُرسل تلقائيًا بنفس الحماية من التكرار. رقم الفاتورة يُعطى عند الإرسال.") +
+                            if (customer != null && paid > total + 0.009) "\n" + tr("الزائد عن الفاتورة لا يُسجَّل الآن؛ سجّله دفعةً عند عودة الاتصال.") else "",
+                        color = HP.Muted, fontSize = 12.sp,
+                    )
+                }
             }
         },
         confirmButton = {
@@ -637,7 +713,8 @@ private fun CheckoutDialog(
                         val found = try {
                             checkCart(repo, pos)
                         } catch (e: Exception) {
-                            err = errorText(e); busy = false; return@launch
+                            err = errorText(e); canQueue = e is ApiException && isConnectionError(e)
+                            busy = false; return@launch
                         }
                         if (found.isNotEmpty()) { changes = found; busy = false; return@launch }
                         submit()
@@ -707,5 +784,75 @@ suspend fun settlePendingSale(repo: Repo, pos: PosState, ctx: android.content.Co
     if (found != null) {
         pos.lines.clear()
         toast(ctx, if (found.number != null) tr("آخر بيعة سُجّلت فعلًا ✅ فاتورة رقم {0}", found.number) else tr("آخر بيعة سُجّلت فعلًا ✅"))
+    }
+}
+
+/** Sales waiting for the connection: send now, or deal with one the server refused. */
+@Composable
+private fun QueueDialog(repo: Repo, shop: Shop, pos: PosState, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val cur = shop.currency
+    val list = SaleQueue.of(repo.sb.baseUrl)
+    var confirmDelete by remember { mutableStateOf<QueuedSale?>(null) }
+    val fmt = remember { java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr("بانتظار الإرسال")) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (list.isEmpty()) Text(tr("كل البيعات أُرسلت ✅"), color = HP.Success)
+                list.forEach { q ->
+                    Card {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(bidi(q.customerName ?: tr("زبون عابر")), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                Text(money(q.total, cur), color = HP.Primary, fontWeight = FontWeight.Bold)
+                            }
+                            Text(
+                                ltr(java.time.Instant.ofEpochMilli(q.at).atZone(java.time.ZoneId.systemDefault()).format(fmt)) +
+                                    "  •  " + q.lines.joinToString("، ") { bidi(it.name) + " ×" + qty(it.qty) },
+                                color = HP.Muted, fontSize = 12.sp, maxLines = 2,
+                            )
+                            if (q.error != null) {
+                                Text(tr("رفضها الخادم: {0}", errorText(Exception(q.error))), color = HP.Danger, fontSize = 12.sp)
+                                Row {
+                                    TextButton(onClick = { SaleQueue.retry(q.id) }) { Text(tr("إعادة المحاولة")) }
+                                    TextButton(onClick = {
+                                        // Back to the cart to fix it (cart lines are kept).
+                                        val prods = repo.cachedProducts().orEmpty().associateBy { it.id }
+                                        q.lines.forEach { l ->
+                                            val p = prods[l.productId] ?: Product(l.productId, l.name, "", "", "", "", "", "", l.qty, 0.0, 0.0, l.unitPrice, 0.0, false)
+                                            pos.lines.add(CartLine(p, l.qty, l.unitPrice))
+                                        }
+                                        SaleQueue.remove(q.id)
+                                        onDismiss()
+                                    }) { Text(tr("إعادة للسلة")) }
+                                    TextButton(onClick = { confirmDelete = q }) { Text(tr("حذف"), color = HP.Danger) }
+                                }
+                            } else Text(tr("بانتظار الاتصال…"), color = HP.Warning, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            ActionButton(tr("إرسال الآن"), HP.Primary, enabled = list.any { it.error == null }, busy = SaleQueue.sending) {
+                scope.launch {
+                    val n = SaleQueue.flush(repo)
+                    toast(ctx, if (n > 0) tr("أُرسلت {0} بيعة ✅", n) else if (Net.offline) tr("لا يوجد اتصال بعد.") else tr("لم تُرسل أي بيعة."))
+                }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("إغلاق")) } },
+    )
+    confirmDelete?.let { q ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text(tr("حذف البيعة المنتظرة؟")) },
+            text = { Text(tr("لن تُسجَّل هذه البيعة ({0}) في الحاسوب.", money(q.total, cur))) },
+            confirmButton = { ActionButton(tr("حذف"), HP.Danger) { SaleQueue.remove(q.id); confirmDelete = null } },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text(tr("إلغاء")) } },
+        )
     }
 }

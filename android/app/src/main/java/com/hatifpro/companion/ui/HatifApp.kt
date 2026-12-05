@@ -1,5 +1,21 @@
 package com.hatifpro.companion.ui
 
+import androidx.compose.foundation.clickable
+
+import androidx.compose.material.icons.filled.CloudOff
+
+import kotlinx.coroutines.delay
+
+import androidx.compose.runtime.DisposableEffect
+
+import android.net.Network
+
+import android.net.ConnectivityManager
+
+import com.hatifpro.companion.data.SaleQueue
+
+import com.hatifpro.companion.data.Net
+
 import android.content.Context
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -235,7 +251,33 @@ private fun MainScreen(repo: Repo, lock: AppLock, onAuthLost: () -> Unit, onSign
     LaunchedEffect(pos) {
         snapshotFlow { pos.lines.toList() to pos.wholesale }.collect { pos.save() }
     }
-    val shop = rememberLoad(onAuthLost = onAuthLost) { repo.shop() }
+    // Sales kept on the phone without a connection: sent every 30 s, and as soon as the network returns.
+    val netScope = rememberCoroutineScope()
+    suspend fun sendWaiting() {
+        val n = SaleQueue.flush(repo)
+        if (n > 0) toast(ctx, tr("أُرسلت {0} بيعة كانت بانتظار الاتصال ✅", n))
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            if (SaleQueue.of(repo.sb.baseUrl).any { it.error == null }) sendWaiting()
+            delay(30_000)
+        }
+    }
+    DisposableEffect(Unit) {
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                netScope.launch {
+                    delay(1500)
+                    runCatching { repo.ping() }
+                    sendWaiting()
+                }
+            }
+        }
+        runCatching { cm?.registerDefaultNetworkCallback(cb) }
+        onDispose { runCatching { cm?.unregisterNetworkCallback(cb) } }
+    }
+    val shop = rememberLoad(onAuthLost = onAuthLost, initial = { repo.cachedShop() }) { repo.shop() }
     val s: Shop = (shop.state as? Load.Ok)?.value ?: Shop("", "Hatif Pro", "", "دج")
 
     Scaffold(
@@ -271,6 +313,7 @@ private fun MainScreen(repo: Repo, lock: AppLock, onAuthLost: () -> Unit, onSign
         containerColor = HP.Bg,
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
+        OfflineBanner { netScope.launch { runCatching { repo.ping() }; sendWaiting() } }
         if (tab == 0) UpdateBanner()
         // Soft cross-fade between tabs.
         Crossfade(targetState = tab, animationSpec = tween(220), modifier = Modifier.weight(1f).fillMaxWidth(), label = "tab") { shown ->
@@ -288,7 +331,13 @@ private fun MainScreen(repo: Repo, lock: AppLock, onAuthLost: () -> Unit, onSign
     if (askLogout) AlertDialog(
         onDismissRequest = { askLogout = false },
         title = { Text(tr("تسجيل الخروج")) },
-        text = { Text(tr("هل تريد الخروج من الحساب {0}؟", repo.sb.email)) },
+        text = {
+            val waiting = SaleQueue.of(repo.sb.baseUrl).size
+            Text(
+                tr("هل تريد الخروج من الحساب {0}؟", repo.sb.email) +
+                    if (waiting > 0) "\n\n" + tr("⚠️ {0} بيعة لم تُرسل بعد. تبقى على الهاتف وتُرسل بعد تسجيل الدخول من جديد.", waiting) else "",
+            )
+        },
         confirmButton = { TextButton(onClick = { askLogout = false; onSignOut() }) { Text(tr("خروج"), color = HP.Danger) } },
         dismissButton = { TextButton(onClick = { askLogout = false }) { Text(tr("إلغاء")) } },
     )
@@ -299,6 +348,27 @@ private fun MainScreen(repo: Repo, lock: AppLock, onAuthLost: () -> Unit, onSign
     when {
         firstSetup || !lock.hasPin -> PinSetup(lock, s.name, mandatory = true, onDone = { firstSetup = false })
         lock.locked -> LockOverlay(lock, s.name, onForgot = onSignOut)
+    }
+}
+
+/** Orange strip while the server cannot be reached: what is shown is the copy kept on the phone. */
+@Composable
+private fun OfflineBanner(onRetry: () -> Unit) {
+    if (!Net.offline) return
+    val last = Net.lastOnline
+    val whenText = if (last <= 0) "—" else {
+        val t = java.time.Instant.ofEpochMilli(last).atZone(java.time.ZoneId.systemDefault())
+        val sameDay = t.toLocalDate() == java.time.LocalDate.now()
+        ltr(t.format(java.time.format.DateTimeFormatter.ofPattern(if (sameDay) "HH:mm" else "dd/MM HH:mm")))
+    }
+    Row(
+        Modifier.fillMaxWidth().background(HP.Warning50).clickable(onClick = onRetry).padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.CloudOff, null, tint = HP.Warning)
+        Spacer(Modifier.width(8.dp))
+        Text(tr("دون اتصال — آخر تحديث {0}", whenText), color = HP.Warning, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Text(tr("إعادة المحاولة"), color = HP.Primary, fontSize = 12.sp)
     }
 }
 

@@ -50,7 +50,7 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit, goTab: (Int) -> Unit) {
-    val l = rememberLoad(onAuthLost = onAuthLost) { repo.dashboard() }
+    val l = rememberLoad(onAuthLost = onAuthLost, initial = { repo.cachedDashboard() }) { repo.dashboard() }
     LoadView(l) { d ->
         PullToRefreshBox(isRefreshing = l.refreshing, onRefresh = l.reload, modifier = Modifier.fillMaxSize()) {
             DashboardBody(d, shop.currency, goTab)

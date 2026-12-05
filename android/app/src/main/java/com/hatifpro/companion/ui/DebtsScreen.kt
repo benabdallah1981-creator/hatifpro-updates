@@ -78,7 +78,7 @@ internal data class SavedPayment(val who: Balance, val amount: Double, val newBa
 @Composable
 fun DebtsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
     var kind by rememberSaveable { mutableStateOf("customer") }
-    val l = rememberLoad(kind, onAuthLost = onAuthLost) { repo.balances(kind) }
+    val l = rememberLoad(kind, onAuthLost = onAuthLost, initial = { repo.cachedBalances(kind) }) { repo.balances(kind) }
     val ctx = LocalContext.current
     var payFor by remember { mutableStateOf<Balance?>(null) }
     var picker by remember { mutableStateOf<String?>(null) } // "pay" | "stmt"
