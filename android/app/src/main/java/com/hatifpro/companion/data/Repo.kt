@@ -562,6 +562,50 @@ class Repo(val sb: Supabase) {
         return sb.select("repairs", "select=*&order=created_at.desc$q", max).map { it.toRepair() }
     }
 
+    /** Technician names already used, for suggestions in the intake form. */
+    suspend fun technicians(): List<String> =
+        sb.select("repairs", "select=technician&order=created_at.desc", max = 500)
+            .map { it.s("technician").trim() }.filter { it.isNotEmpty() }.distinct()
+
+    /**
+     * New repair exactly as the desktop "استلام جهاز" saves it: the repair with status "received",
+     * then the deposit as a customer payment linked to it, then the customer is un-archived.
+     * After a lost connection it looks for the repair instead of adding it twice.
+     */
+    suspend fun addRepair(row: JSONObject, deposit: Double, customer: Customer): Pair<Repair, Exception?> {
+        val since = Instant.now().minusSeconds(600)
+        val sinceQ = "created_at=gte.${Supabase.enc(DateTimeFormatter.ISO_INSTANT.format(since))}"
+        val custQ = "customer_id=eq.${Supabase.enc(customer.id)}"
+        val known = sb.select("repairs", "select=id&$sinceQ&$custQ").map { it.s("id") }.toSet()
+        row.put("customer_id", customer.id).put("status", "received")
+        val saved = try {
+            sb.insertReturning("repairs", row)
+        } catch (e: ApiException) {
+            if (!isConnectionError(e)) throw e
+            savedAfterError2 {
+                sb.select("repairs", "select=*&$sinceQ&$custQ").firstOrNull {
+                    it.s("id") !in known && it.s("device") == row.optString("device") && it.s("issue") == row.optString("issue")
+                }
+            } ?: throw ApiException(0, "NOT_SAVED")
+        }
+        val r = saved.toRepair()
+        // The repair is saved at this point: a deposit problem is reported, not thrown.
+        var depositError: Exception? = null
+        if (deposit > 0) try {
+            val guard = PayGuard()
+            paymentOnce(customer.id, deposit, guard) {
+                sb.insert(
+                    "payments",
+                    JSONObject().put("party_type", "customer").put("party_id", customer.id)
+                        .put("amount", deposit).put("method", "cash")
+                        .put("ref_type", "repair").put("ref_id", r.id).put("note", "عربون"),
+                )
+            }
+        } catch (e: Exception) { depositError = e }
+        if (customer.archived) runCatching { sb.update("customers", customer.id, JSONObject().put("archived", false)) }
+        return r to depositError
+    }
+
     suspend fun repair(id: String): Repair? =
         sb.single("repairs", "select=*&id=eq.${Supabase.enc(id)}")?.toRepair()
 

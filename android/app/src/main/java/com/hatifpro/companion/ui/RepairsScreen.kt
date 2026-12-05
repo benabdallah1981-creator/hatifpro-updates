@@ -1,6 +1,8 @@
 package com.hatifpro.companion.ui
 
 import com.hatifpro.companion.data.waPhone
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.ExtendedFloatingActionButton
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -78,6 +80,7 @@ fun RepairsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
     var filter by rememberSaveable { mutableStateOf("open") }
     var q by rememberSaveable { mutableStateOf("") }
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
+    var intake by remember { mutableStateOf(false) }
     val l = rememberLoad(filter, onAuthLost = onAuthLost) {
         coroutineScope {
             val r = async { repo.repairs(filter) }
@@ -112,6 +115,7 @@ fun RepairsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
                 selected = filter, onSelect = { filter = it },
             )
         }
+        Box(Modifier.weight(1f)) {
         LoadView(l) { data ->
             val needle = q.trim().lowercase()
             val shown = if (needle.isEmpty()) data.list else data.list.filter { r ->
@@ -132,9 +136,24 @@ fun RepairsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
                     items(shown, key = { it.id }) { r ->
                         RepairRow(r, r.customerId?.let { data.customers[it] }, shop.currency) { openId = r.id }
                     }
+                    item { Spacer(Modifier.height(72.dp)) } // room for the button below
                 }
             }
         }
+        ExtendedFloatingActionButton(
+            onClick = { intake = true },
+            icon = { Icon(Icons.Filled.Add, null) },
+            text = { Text(tr("استلام جهاز")) },
+            containerColor = HP.Primary,
+            contentColor = if (UiPrefs.dark) androidx.compose.ui.graphics.Color(0xFF0B1220) else androidx.compose.ui.graphics.Color.White,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+        )
+        }
+    }
+
+    if (intake) RepairIntakeDialog(repo, shop, onAuthLost, onDismiss = { intake = false }) {
+        intake = false
+        if (filter == "ready") filter = "open" else l.reload()
     }
 }
 
