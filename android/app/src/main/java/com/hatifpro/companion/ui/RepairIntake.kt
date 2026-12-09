@@ -20,6 +20,8 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.FilterChip
+import com.hatifpro.companion.data.workerNames
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -54,7 +56,11 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import kotlin.math.floor
 
-private class IntakeData(val role: String, val myName: String?, val technicians: List<String>)
+private class IntakeData(
+    val role: String, val myName: String?, val technicians: List<String>,
+    /** Active workers (desktop 1.16.5): the technician is chosen from them. Empty on older desktops. */
+    val workers: List<Pair<String, String>>,
+)
 
 /**
  * Desktop "استلام جهاز": customer, device and issue required; IMEI, passcode, accessories,
@@ -72,6 +78,8 @@ fun RepairIntakeDialog(repo: Repo, shop: Shop, onAuthLost: () -> Unit, onDismiss
     var accessories by remember { mutableStateOf("") }
     var condition by remember { mutableStateOf("") }
     var technician by remember { mutableStateOf("") }
+    var workerId by remember { mutableStateOf<String?>(null) }
+    var split by remember { mutableStateOf("half") }
     var estimate by remember { mutableStateOf("") }
     var deposit by remember { mutableStateOf("") }
     var warranty by remember { mutableStateOf("0") }
@@ -86,12 +94,18 @@ fun RepairIntakeDialog(repo: Repo, shop: Shop, onAuthLost: () -> Unit, onDismiss
             val r = async { repo.role() }
             val n = async { runCatching { repo.profileName() }.getOrNull() }
             val t = async { runCatching { repo.technicians() }.getOrDefault(emptyList()) }
-            IntakeData(r.await(), n.await(), t.await())
+            val w = async { repo.workerNames() }
+            IntakeData(r.await(), n.await(), t.await(), w.await())
         }
     }
     val d = (data.state as? Load.Ok)?.value
     // Desktop: a technician taking a device in is put as its technician.
-    LaunchedEffect(d) { if (d != null && d.role == "technician" && technician.isEmpty()) technician = d.myName.orEmpty() }
+    LaunchedEffect(d) {
+        if (d == null || d.role != "technician") return@LaunchedEffect
+        if (d.workers.isNotEmpty()) {
+            if (workerId == null) workerId = d.workers.firstOrNull { it.second.trim().equals(d.myName.orEmpty().trim(), true) }?.first
+        } else if (technician.isEmpty()) technician = d.myName.orEmpty()
+    }
 
     val scanner = rememberLauncherForActivityResult(ScanContract()) { res -> res.contents?.let { imei = it.trim() } }
 
@@ -106,8 +120,15 @@ fun RepairIntakeDialog(repo: Repo, shop: Shop, onAuthLost: () -> Unit, onDismiss
         val row = JSONObject()
             .put("device", device.trim()).put("imei", imei.trim()).put("passcode", passcode.trim())
             .put("issue", issue.trim()).put("accessories", accessories.trim()).put("condition", condition.trim())
-            .put("technician", technician.trim()).put("notes", notes.trim())
+            .put("notes", notes.trim())
             .put("estimated_cost", num(estimate)).put("warranty_days", floor(num(warranty)).toInt())
+        val workers = d?.workers.orEmpty()
+        if (workers.isNotEmpty()) {
+            // Desktop 1.16.5: the worker is stored with the repair (for the technician's share).
+            row.put("worker_id", workerId ?: JSONObject.NULL)
+                .put("technician", workers.firstOrNull { it.first == workerId }?.second ?: JSONObject.NULL)
+                .put("split", if (split == "third") "third" else "half")
+        } else row.put("technician", technician.trim())
         busy = true
         scope.launch {
             try {
@@ -154,10 +175,27 @@ fun RepairIntakeDialog(repo: Repo, shop: Shop, onAuthLost: () -> Unit, onDismiss
                 OutlinedTextField(passcode, { passcode = it }, label = { Text(tr("رمز القفل")) }, singleLine = true, textStyle = ltr, modifier = full)
                 OutlinedTextField(accessories, { accessories = it }, label = { Text(tr("الملحقات المستلمة")) }, singleLine = true, textStyle = freeText, modifier = full)
                 OutlinedTextField(condition, { condition = it }, label = { Text(tr("حالة الجهاز عند الاستلام")) }, singleLine = true, textStyle = freeText, modifier = full)
-                OutlinedTextField(technician, { technician = it }, label = { Text(tr("الفني")) }, singleLine = true, textStyle = freeText, modifier = full)
-                val hits = d?.technicians.orEmpty().filter { it != technician.trim() && it.lowercase().contains(technician.trim().lowercase()) }.take(6)
-                if (hits.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    hits.forEach { h -> AssistChip(onClick = { technician = h }, label = { Text(bidi(h), fontSize = 12.sp) }) }
+                val workers = d?.workers.orEmpty()
+                if (workers.isNotEmpty()) {
+                    Text(tr("الفني"), color = HP.Muted, fontSize = 12.sp)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected = workerId == null, onClick = { workerId = null }, label = { Text(tr("بدون فني")) })
+                        workers.forEach { (id, n) -> FilterChip(selected = workerId == id, onClick = { workerId = id }, label = { Text(bidi(n)) }) }
+                    }
+                    Text(tr("التقسيم"), color = HP.Muted, fontSize = 12.sp)
+                    Segmented(
+                        listOf(
+                            Triple("half", tr("نصف للمحل / نصف للفني"), HP.Primary to HP.Primary50),
+                            Triple("third", tr("ثلث للمحل / ثلثان للفني"), HP.Primary to HP.Primary50),
+                        ),
+                        selected = split, onSelect = { split = it },
+                    )
+                } else {
+                    OutlinedTextField(technician, { technician = it }, label = { Text(tr("الفني")) }, singleLine = true, textStyle = freeText, modifier = full)
+                    val hits = d?.technicians.orEmpty().filter { it != technician.trim() && it.lowercase().contains(technician.trim().lowercase()) }.take(6)
+                    if (hits.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        hits.forEach { h -> AssistChip(onClick = { technician = h }, label = { Text(bidi(h), fontSize = 12.sp) }) }
+                    }
                 }
                 OutlinedTextField(estimate, { estimate = it }, label = { Text(tr("التكلفة التقديرية")) }, singleLine = true, textStyle = ltr, keyboardOptions = dec, modifier = full)
                 AmountField(deposit, { deposit = it }, tr("عربون"), shop.currency)

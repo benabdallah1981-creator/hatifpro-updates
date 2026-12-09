@@ -18,6 +18,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Payments
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -50,20 +56,47 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit, goTab: (Int) -> Unit) {
+    var page by rememberSaveable { mutableStateOf<String?>(null) }
+    when (page) {
+        "cash" -> { CashScreen(repo, shop, onAuthLost) { page = null }; return }
+        "workers" -> { WorkersScreen(repo, shop, onAuthLost) { page = null }; return }
+    }
     val l = rememberLoad(onAuthLost = onAuthLost, initial = { repo.cachedDashboard() }) { repo.dashboard() }
+    val roleL = rememberLoad(onAuthLost = onAuthLost, initial = { repo.cachedRole() }) { repo.role() }
+    val role = (roleL.state as? Load.Ok)?.value
     LoadView(l) { d ->
         PullToRefreshBox(isRefreshing = l.refreshing, onRefresh = l.reload, modifier = Modifier.fillMaxSize()) {
-            DashboardBody(d, shop.currency, goTab)
+            DashboardBody(d, shop.currency, goTab) {
+                // Desktop menu: the cash box for the admin and sellers, the workers for the admin only.
+                if (role == "admin" || role == "seller") Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Shortcut(tr("الصندوق"), Icons.Filled.Payments, HP.Success, HP.Success50, Modifier.weight(1f)) { page = "cash" }
+                    if (role == "admin") Shortcut(tr("العمال"), Icons.Filled.Groups, HP.Primary, HP.Primary50, Modifier.weight(1f)) { page = "workers" }
+                    else Spacer(Modifier.weight(1f))
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun DashboardBody(d: Dashboard, cur: String, goTab: (Int) -> Unit) {
+private fun Shortcut(title: String, icon: ImageVector, fg: Color, bg: Color, modifier: Modifier, onClick: () -> Unit) {
+    Row(
+        modifier.background(bg, RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = fg, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(title, color = fg, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun DashboardBody(d: Dashboard, cur: String, goTab: (Int) -> Unit, top: @Composable () -> Unit) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        top()
         Text(tr("اليوم"), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = HP.Muted)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Stat(tr("المبيعات"), money(d.salesTotal, cur), tr("{0} فاتورة", d.salesCount), HP.Primary, Modifier.weight(1f), Icons.Filled.PointOfSale)

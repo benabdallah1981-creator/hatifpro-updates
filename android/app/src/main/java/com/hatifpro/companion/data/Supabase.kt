@@ -221,6 +221,10 @@ class Supabase(context: Context) {
         authed("POST", "/rest/v1/$table", row.toString(), prefer = "return=minimal")
     }
 
+    suspend fun delete(table: String, id: String) {
+        authed("DELETE", "/rest/v1/$table?id=eq.${enc(id)}", prefer = "return=minimal")
+    }
+
     suspend fun rpc(fn: String, args: JSONObject): String = authed("POST", "/rest/v1/rpc/$fn", args.toString())
 
     companion object {
