@@ -4,6 +4,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
@@ -36,6 +39,9 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hatifpro.companion.data.Product
+import com.hatifpro.companion.data.boxes
+import com.hatifpro.companion.data.boxesWithStock
+import com.hatifpro.companion.data.cachedBoxes
 import com.hatifpro.companion.data.Repo
 import com.hatifpro.companion.data.Shop
 import com.journeyapps.barcodescanner.ScanContract
@@ -87,6 +93,9 @@ fun ProductFormDialog(
     val showCost = isNew || isAdmin
 
     val all = rememberLoad(onAuthLost = onAuthLost) { repo.allProducts() }
+    // Pieces placed in boxes on the desktop: shown read-only (they are moved on the desktop).
+    val boxL = rememberLoad(onAuthLost = onAuthLost, initial = { repo.cachedBoxes() }) { repo.boxes() }
+    val inBoxes = p?.let { boxesWithStock((boxL.state as? Load.Ok)?.value?.get(it.id)) }.orEmpty()
     val list = (all.state as? Load.Ok)?.value.orEmpty()
     // Automatic code for a new product, as on the desktop.
     LaunchedEffect(list.size) { if (isNew && sku.isEmpty() && list.isNotEmpty()) sku = repo.nextSku(list) }
@@ -189,7 +198,11 @@ fun ProductFormDialog(
                     compat, { compat = it }, label = { Text(tr("يصلح أيضاً لـ (موديلات، مفصولة بفاصلة)")) }, singleLine = true,
                     placeholder = { Text("A10s, M10, A10e") }, textStyle = ltr, modifier = full,
                 )
-                OutlinedTextField(location, { location = it }, label = { Text(tr("مكان التخزين")) }, singleLine = true, textStyle = freeText, modifier = full)
+                if (inBoxes.isNotEmpty()) Column(full.background(HP.Bg, RoundedCornerShape(8.dp)).padding(10.dp)) {
+                    Text(tr("العلب"), color = HP.Muted, fontSize = 12.sp)
+                    Text(inBoxes.joinToString(" · ") { tr("علبة {0}: {1}", ltr(it.box), qty(it.qty)) }, fontWeight = FontWeight.SemiBold)
+                    Text(tr("تُنقل القطع بين العلب من الحاسوب"), color = HP.Muted, fontSize = 11.sp)
+                } else OutlinedTextField(location, { location = it }, label = { Text(tr("مكان التخزين")) }, singleLine = true, textStyle = freeText, modifier = full)
                 if (showCost) OutlinedTextField(cost, { cost = it }, label = { Text(tr("سعر الشراء")) }, singleLine = true, textStyle = ltr, keyboardOptions = dec, modifier = full)
                 OutlinedTextField(price, { price = it }, label = { Text(tr("سعر البيع")) }, singleLine = true, textStyle = ltr, keyboardOptions = dec, modifier = full)
                 Margin(price)

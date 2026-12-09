@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -45,7 +46,19 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hatifpro.companion.data.BoxContent
+import com.hatifpro.companion.data.BoxRow
 import com.hatifpro.companion.data.Product
+import com.hatifpro.companion.data.boxContents
+import com.hatifpro.companion.data.boxes
+import com.hatifpro.companion.data.boxesWithStock
+import com.hatifpro.companion.data.cachedBoxes
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material3.OutlinedButton
 import com.hatifpro.companion.data.Repo
 import com.hatifpro.companion.data.Shop
 import com.journeyapps.barcodescanner.ScanContract
@@ -64,6 +77,10 @@ fun InventoryScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
     var formKey by remember { mutableStateOf(0) }
     var unknownCode by remember { mutableStateOf<String?>(null) }
     val l = rememberLoad(onAuthLost = onAuthLost, initial = { repo.cachedProducts() }) { repo.products() }
+    // Boxes of the desktop 1.16.5; none with an older desktop (the location is shown then).
+    val boxL = rememberLoad(onAuthLost = onAuthLost, initial = { repo.cachedBoxes() }) { repo.boxes() }
+    val boxes = (boxL.state as? Load.Ok)?.value.orEmpty()
+    var showBoxes by rememberSaveable { mutableStateOf(false) }
     val roleL = rememberLoad(onAuthLost = onAuthLost, initial = { repo.cachedRole() }) { repo.role() }
     val role = (roleL.state as? Load.Ok)?.value
     val isAdmin = role == "admin"
@@ -111,6 +128,10 @@ fun InventoryScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
                 selected = if (lowOnly) "low" else "all",
                 onSelect = { lowOnly = it == "low" },
             ) }
+            if (boxes.isNotEmpty()) OutlinedButton(
+                onClick = { showBoxes = true }, modifier = Modifier.heightIn(min = 46.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp),
+            ) { Icon(Icons.Filled.Inventory2, null); Spacer(Modifier.width(4.dp)); Text(tr("العلب")) }
             if (canEdit) FilledTonalButton(onClick = { openForm(null) }, modifier = Modifier.heightIn(min = 46.dp)) {
                 Icon(Icons.Filled.Add, null); Spacer(Modifier.width(4.dp)); Text(tr("منتج"))
             }
@@ -119,10 +140,11 @@ fun InventoryScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
             val needle = q.trim().lowercase()
             val shown = all.filter { p ->
                 (!lowOnly || p.low) && (needle.isEmpty() ||
-                    listOf(p.name, p.brand, p.model, p.category, p.barcode, p.sku).any { it.lowercase().contains(needle) })
+                    listOf(p.name, p.brand, p.model, p.category, p.barcode, p.sku).any { it.lowercase().contains(needle) } ||
+                    boxes[p.id].orEmpty().any { it.qty > 0 && it.box.lowercase() == needle })
             }
             val value = all.filter { !it.isService }.sumOf { it.qty.coerceAtLeast(0.0) * it.cost }
-            PullToRefreshBox(isRefreshing = l.refreshing, onRefresh = l.reload, modifier = Modifier.fillMaxSize()) {
+            PullToRefreshBox(isRefreshing = l.refreshing, onRefresh = { l.reload(); boxL.reload() }, modifier = Modifier.fillMaxSize()) {
                 LazyColumn(
                     Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(12.dp),
@@ -136,7 +158,7 @@ fun InventoryScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
                         )
                     }
                     if (shown.isEmpty()) item { EmptyState(tr("لا توجد نتائج"), Icons.Filled.SearchOff) }
-                    items(shown, key = { it.id }) { p -> ProductRow(p, shop.currency) { selected = p } }
+                    items(shown, key = { it.id }) { p -> ProductRow(p, boxes[p.id], shop.currency) { selected = p } }
                 }
             }
         }
@@ -161,7 +183,11 @@ fun InventoryScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
                     KV(tr("الموديل"), p.model)
                     KV(tr("الباركود"), p.barcode, ltr = true)
                     KV(tr("المرجع"), p.sku, ltr = true)
-                    KV(tr("مكان التخزين"), p.location)
+                    val inBoxes = boxesWithStock(boxes[p.id])
+                    if (inBoxes.isNotEmpty()) {
+                        Text(tr("العلب"), color = HP.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                        inBoxes.forEach { b -> KV(tr("العلبة {0}", ltr(b.box)), qty(b.qty)) }
+                    } else KV(tr("مكان التخزين"), p.location)
                     KV(tr("يصلح أيضاً لـ"), p.compat, ltr = true)
                     KV(tr("ملاحظات"), p.notes)
                 }
@@ -173,6 +199,11 @@ fun InventoryScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
                 }
             } } else null,
         )
+    }
+
+    if (showBoxes) {
+        val list = (l.state as? Load.Ok)?.value.orEmpty()
+        BoxesDialog(boxContents(boxes), list.associateBy { it.id }, onProduct = { selected = it }) { showBoxes = false }
     }
 
     unknownCode?.let { code ->
@@ -202,7 +233,7 @@ fun InventoryScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
 }
 
 @Composable
-private fun ProductRow(p: Product, cur: String, onClick: () -> Unit) {
+private fun ProductRow(p: Product, rows: List<BoxRow>?, cur: String, onClick: () -> Unit) {
     Card(Modifier.clickable(onClick = onClick)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ProductBadge(p)
@@ -214,6 +245,7 @@ private fun ProductRow(p: Product, cur: String, onClick: () -> Unit) {
                     color = HP.Muted, fontSize = 12.sp, maxLines = 1,
                 )
                 Text(money(p.price, cur), fontSize = 13.sp, color = HP.Primary, fontWeight = FontWeight.SemiBold)
+                PlaceLine(p, rows)
             }
             when {
                 p.isService -> Pill(tr("خدمة"), HP.Primary50, HP.Primary)
@@ -223,4 +255,76 @@ private fun ProductRow(p: Product, cur: String, onClick: () -> Unit) {
             }
         }
     }
+}
+
+/** Where the piece is: its boxes («علبة 12: 3 · علبة 34: 2») or else the location text. */
+@Composable
+fun PlaceLine(p: Product, rows: List<BoxRow>?) {
+    val inBoxes = boxesWithStock(rows)
+    val text = if (inBoxes.isNotEmpty()) inBoxes.joinToString(" · ") { tr("علبة {0}: {1}", ltr(it.box), qty(it.qty)) }
+    else p.location.takeIf { it.isNotBlank() }?.let { bidi(it) } ?: return
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Filled.Inventory2, null, tint = HP.Muted, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(text, color = HP.Muted, fontSize = 12.sp, maxLines = 2)
+    }
+}
+
+/** The boxes: chips with their number of products, a search by box number, and what each box holds. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BoxesDialog(
+    contents: List<BoxContent>, products: Map<String, Product>,
+    onProduct: (Product) -> Unit, onDismiss: () -> Unit,
+) {
+    var find by rememberSaveable { mutableStateOf("") }
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    val needle = find.trim().lowercase()
+    val shown = if (needle.isEmpty()) contents else contents.filter { it.box.lowercase().contains(needle) }
+    // An exact number opens that box directly.
+    val current = open?.let { o -> contents.firstOrNull { it.box == o } }
+        ?: contents.firstOrNull { needle.isNotEmpty() && it.box.lowercase() == needle }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr("العلب")) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    find, { find = it; open = null }, singleLine = true, textStyle = freeText,
+                    placeholder = { Text(tr("رقم العلبة")) },
+                    leadingIcon = { Icon(Icons.Filled.Search, null) },
+                    trailingIcon = { if (find.isNotEmpty()) IconButton(onClick = { find = ""; open = null }) { Icon(Icons.Filled.Clear, tr("مسح")) } },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (shown.isEmpty()) Text(tr("العلبة {0} فارغة أو غير موجودة", ltr(find.trim())), color = HP.Muted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    shown.forEach { b ->
+                        FilterChip(
+                            selected = current?.box == b.box,
+                            onClick = { open = if (current?.box == b.box) null else b.box },
+                            label = { Text(ltr(b.box) + "  (" + b.items.size + ")") },
+                        )
+                    }
+                }
+                current?.let { b ->
+                    Text(
+                        tr("العلبة {0}", ltr(b.box)) + " — " + tr("{0} منتج · {1} قطعة", b.items.size, qty(b.pieces)),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    b.items.mapNotNull { (id, n) -> products[id]?.let { it to n } }
+                        .sortedBy { it.first.name.lowercase() }
+                        .forEach { (p, n) ->
+                            Row(
+                                Modifier.fillMaxWidth().clickable { onProduct(p) }.padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(bidi(p.name), Modifier.weight(1f), color = HP.Primary, maxLines = 2)
+                                Pill(qty(n), HP.Primary50, HP.Primary)
+                            }
+                        }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(tr("إغلاق")) } },
+    )
 }

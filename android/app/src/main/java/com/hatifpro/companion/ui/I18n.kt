@@ -615,4 +615,12 @@ private val TR: Map<String, Array<String>> = mapOf(
     "الربح الإجمالي" to arrayOf("Bénéfice total", "Total profit"),
     "ربح الصيانة = حصة المحل بعد حصة الفني، ويُحسب يوم اكتمال الدفع، مثل إحصائيات الحاسوب. الأجور لا تدخل في الربح." to arrayOf("Bénéfice réparations = part du magasin après la part du technicien, compté le jour où le paiement est complet, comme les statistiques du PC. Les salaires ne sont pas déduits.", "Repair profit = the shop's share after the technician's, counted on the day payment is complete, like the desktop statistics. Wages are not deducted."),
     "ربح الهواتف المستعملة" to arrayOf("Bénéfice occasion", "Used phones profit"),
+    "العلب" to arrayOf("Boîtes", "Boxes"),
+    "العلبة {0}" to arrayOf("Boîte {0}", "Box {0}"),
+    "علبة {0}: {1}" to arrayOf("Boîte {0} : {1}", "Box {0}: {1}"),
+    "رقم العلبة" to arrayOf("Numéro de boîte", "Box number"),
+    "العلبة {0} فارغة أو غير موجودة" to arrayOf("La boîte {0} est vide ou n'existe pas", "Box {0} is empty or does not exist"),
+    "{0} منتج · {1} قطعة" to arrayOf("{0} produit(s) · {1} pièce(s)", "{0} product(s) · {1} piece(s)"),
+    "خذ {0} من العلبة {1} (يبقى {2})" to arrayOf("Prendre {0} de la boîte {1} (reste {2})", "Take {0} from box {1} ({2} left)"),
+    "تُنقل القطع بين العلب من الحاسوب" to arrayOf("Les pièces se déplacent entre boîtes sur l'ordinateur", "Pieces are moved between boxes on the computer"),
 )

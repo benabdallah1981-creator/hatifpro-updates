@@ -90,6 +90,10 @@ import com.hatifpro.companion.data.CartLine
 import com.hatifpro.companion.data.Customer
 import com.hatifpro.companion.data.Product
 import com.hatifpro.companion.data.Repo
+import com.hatifpro.companion.data.BoxRow
+import com.hatifpro.companion.data.boxTake
+import com.hatifpro.companion.data.boxes
+import com.hatifpro.companion.data.cachedBoxes
 import com.hatifpro.companion.data.Shop
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
@@ -208,6 +212,9 @@ fun PosScreen(repo: Repo, shop: Shop, pos: PosState, onAuthLost: () -> Unit) {
     var showQueue by remember { mutableStateOf(false) }
     var newProduct by remember { mutableStateOf<String?>(null) } // barcode to prefill
     val l = rememberLoad(onAuthLost = onAuthLost, initial = { repo.cachedProducts() }) { repo.products() }
+    // Boxes (desktop 1.16.5): tells the seller which box to take each piece from.
+    val boxL = rememberLoad(onAuthLost = onAuthLost, initial = { repo.cachedBoxes() }) { repo.boxes() }
+    val boxes = (boxL.state as? Load.Ok)?.value.orEmpty()
     val products = (l.state as? Load.Ok)?.value.orEmpty()
     val roleL = rememberLoad(onAuthLost = onAuthLost, initial = { repo.cachedRole() }) { repo.role() }
     val role = (roleL.state as? Load.Ok)?.value
@@ -277,6 +284,7 @@ fun PosScreen(repo: Repo, shop: Shop, pos: PosState, onAuthLost: () -> Unit) {
                                     Column(Modifier.weight(1f)) {
                                         Text(bidi(p.name), fontWeight = FontWeight.SemiBold, maxLines = 2)
                                         Text(money(pos.priceOf(p), cur), color = HP.Primary, fontSize = 13.sp)
+                                        PlaceLine(p, boxes[p.id])
                                     }
                                     when {
                                         p.isService -> Pill(tr("خدمة"), HP.Primary50, HP.Primary)
@@ -301,7 +309,7 @@ fun PosScreen(repo: Repo, shop: Shop, pos: PosState, onAuthLost: () -> Unit) {
             } else {
                 LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     itemsIndexed(pos.lines, key = { _, it -> it.product.id }) { i, line ->
-                        CartRow(line, cur,
+                        CartRow(line, boxes[line.product.id], cur,
                             onMinus = { pos.setQty(i, line.qty - 1)?.let { toast(ctx, it) } },
                             onPlus = { pos.setQty(i, line.qty + 1)?.let { toast(ctx, it) } },
                             onEdit = { editIndex = i },
@@ -381,6 +389,7 @@ fun PosScreen(repo: Repo, shop: Shop, pos: PosState, onAuthLost: () -> Unit) {
         pos.lines.clear()
         toast(ctx, if (number != null) tr("تم البيع ✅ فاتورة رقم {0}", number) else tr("تم البيع ✅"))
         l.reload() // fresh stock
+        boxL.reload()
     }
 
     if (showQueue) QueueDialog(repo, shop, pos, onDismiss = { showQueue = false })
@@ -414,7 +423,7 @@ fun PosScreen(repo: Repo, shop: Shop, pos: PosState, onAuthLost: () -> Unit) {
 }
 
 @Composable
-private fun CartRow(line: CartLine, cur: String, onMinus: () -> Unit, onPlus: () -> Unit, onEdit: () -> Unit) {
+private fun CartRow(line: CartLine, rows: List<BoxRow>?, cur: String, onMinus: () -> Unit, onPlus: () -> Unit, onEdit: () -> Unit) {
     Card(Modifier.clickable(onClick = onEdit)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ProductBadge(line.product)
@@ -423,6 +432,13 @@ private fun CartRow(line: CartLine, cur: String, onMinus: () -> Unit, onPlus: ()
                 Text(bidi(line.product.name), fontWeight = FontWeight.SemiBold, maxLines = 2)
                 Text("${money(line.unitPrice, cur)} × ${qty(line.qty)}", color = HP.Muted, fontSize = 12.sp)
                 Text(money(line.unitPrice * line.qty, cur), color = HP.Primary, fontWeight = FontWeight.Bold)
+                val picks = if (line.product.isService) emptyList() else boxTake(rows, line.qty)
+                if (picks.isNotEmpty()) picks.forEach { b ->
+                    Text(
+                        "📦 " + tr("خذ {0} من العلبة {1} (يبقى {2})", qty(b.qty), ltr(b.box), qty(b.rest)),
+                        color = HP.Warning, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    )
+                } else if (!line.product.isService) PlaceLine(line.product, null)
             }
             IconButton(onClick = onMinus) { Icon(if (line.qty <= 1) Icons.Filled.Delete else Icons.Filled.Remove, tr("إنقاص"), tint = HP.Danger) }
             Text(qty(line.qty), fontWeight = FontWeight.Bold, fontSize = 16.sp)
