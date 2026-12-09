@@ -29,7 +29,7 @@ import java.time.ZoneOffset
 
 /** Same figures as the desktop v1.16.5 (views/cash.js, views/workers.js, App.repairSplit). */
 class StaffTest {
-    private val d = LocalDate::parse
+    private fun d(s: String): LocalDate = LocalDate.parse(s)
 
     private fun count(at: String, v: Double, diff: Double? = null) = CashCount(at, at, v, null, diff, "", "")
     private fun move(id: String, at: String, kind: String, ref: String?, v: Double) = CashMove(id, at, kind, ref, v, "", "")
