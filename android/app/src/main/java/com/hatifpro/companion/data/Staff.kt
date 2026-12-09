@@ -235,13 +235,46 @@ data class TechRepair(
 /**
  * Desktop App.repairSplit: labour = price − parts at their selling price. "half": the shop
  * keeps half; "third": the shop keeps a third rounded up to 100. The technician gets the rest.
+ * Returns (shop, technician); the shop also keeps the profit on the parts.
  */
-fun repairTechPart(price: Double, parts: List<PartCost>, split: String): Double {
+fun repairSplit(price: Double, parts: List<PartCost>, split: String): Pair<Double, Double> {
+    val cost = parts.sumOf { it.qty * it.unitCost }
     val sell = parts.sumOf { it.qty * (if (it.unitPrice > 0) it.unitPrice else it.unitCost) }
     val labor = r2(price - sell)
-    if (labor <= 0) return 0.0
-    val shop = if (split == "third") minOf(labor, Math.ceil(labor / 3 / 100 - 1e-9) * 100) else Math.round(labor * 50) / 100.0
-    return r2(labor - shop)
+    if (labor <= 0) return (price - cost) to 0.0
+    val shopLabor = if (split == "third") minOf(labor, Math.ceil(labor / 3 / 100 - 1e-9) * 100) else Math.round(labor * 50) / 100.0
+    return (sell - cost + shopLabor) to r2(labor - shopLabor)
+}
+
+fun repairTechPart(price: Double, parts: List<PartCost>, split: String): Double = repairSplit(price, parts, split).second
+
+/** Desktop App.repairShares(...).shop: what the shop earns on a delivered repair (stored shares first). */
+fun repairShopShare(r: TechRepair, parts: List<PartCost>): Double =
+    if (r.shopShare != null && r.techShare != null) r.shopShare
+    else repairSplit(r.finalCost ?: 0.0, parts, r.split).first
+
+/** One event of a customer's account: + sale or delivered repair, − payment. */
+data class LedgerEv(val at: Instant, val v: Double)
+
+/**
+ * Desktop statistics: a delivered repair counts as profit on the day it is fully paid —
+ * either its own payments reach the final price, or the customer's whole account comes back
+ * to zero after the delivery. Null = still owed (not counted yet).
+ */
+fun repairSettledAt(finalCost: Double, delivered: Instant, repairPays: List<LedgerEv>, ledger: List<LedgerEv>): Instant? {
+    if (finalCost <= 0) return delivered
+    val found = ArrayList<Instant>()
+    var paid = 0.0
+    for (p in repairPays.sortedBy { it.at }) {
+        paid += p.v
+        if (paid >= finalCost - 0.005) { found.add(if (p.at.isAfter(delivered)) p.at else delivered); break }
+    }
+    var run = 0.0
+    for (e in ledger.sortedWith(compareBy<LedgerEv> { it.at }.thenByDescending { it.v })) {
+        run += e.v
+        if (!e.at.isBefore(delivered) && run <= 0.005) { found.add(e.at); break }
+    }
+    return found.minOrNull()
 }
 
 /** Desktop App.repairTechShare: stored shares once delivered, an estimate while ready, else 0. */

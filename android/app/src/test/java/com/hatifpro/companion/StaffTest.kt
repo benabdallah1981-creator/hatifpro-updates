@@ -16,6 +16,10 @@ import com.hatifpro.companion.data.nextDayStatus
 import com.hatifpro.companion.data.payPeriods
 import com.hatifpro.companion.data.repairTechPart
 import com.hatifpro.companion.data.repairTechShare
+import com.hatifpro.companion.data.LedgerEv
+import com.hatifpro.companion.data.repairSettledAt
+import com.hatifpro.companion.data.repairShopShare
+import java.time.Instant
 import com.hatifpro.companion.data.workerCycle
 import com.hatifpro.companion.data.workerMonth
 import com.hatifpro.companion.data.workerShares
@@ -161,5 +165,30 @@ class StaffTest {
         assertEquals(1000.0, sums.paid, 0.001)
         assertEquals(2234.0, sums.rest, 0.001)
         assertEquals(2, sums.n)
+    }
+
+    @Test fun repairShopShareAndPaidDay() {
+        val parts = listOf(PartCost(1.0, 600.0, 1000.0))
+        fun rep(split: String, shop: Double? = null, tech: Double? = null) =
+            TechRepair("r", 1, "A12", "w1", "delivered", 5000.0, 0.0, split, shop, tech, "")
+        // Parts profit 400 + half of the labour 4000.
+        assertEquals(2400.0, repairShopShare(rep("half"), parts), 0.001)
+        assertEquals(1800.0, repairShopShare(rep("third"), parts), 0.001)
+        assertEquals(3766.0, repairShopShare(rep("half", 3766.0, 1234.0), parts), 0.001)
+
+        fun t(s: String) = Instant.parse(s)
+        val delivered = t("2026-12-08T10:00:00Z")
+        // Paid in two parts: counts on the day the second payment completes it.
+        assertEquals(t("2026-12-09T09:00:00Z"), repairSettledAt(
+            3000.0, delivered,
+            listOf(LedgerEv(t("2026-12-05T10:00:00Z"), 1000.0), LedgerEv(t("2026-12-09T09:00:00Z"), 2000.0)), emptyList(),
+        ))
+        // Deposit covers it before delivery: counts on the delivery day.
+        assertEquals(delivered, repairSettledAt(3000.0, delivered, listOf(LedgerEv(t("2026-12-05T10:00:00Z"), 3000.0)), emptyList()))
+        // Still owed: not counted.
+        assertNull(repairSettledAt(3000.0, delivered, listOf(LedgerEv(t("2026-12-05T10:00:00Z"), 1000.0)), emptyList()))
+        // Account back to zero with a general payment.
+        val ledger = listOf(LedgerEv(delivered, 3000.0), LedgerEv(t("2026-12-09T11:00:00Z"), -3000.0))
+        assertEquals(t("2026-12-09T11:00:00Z"), repairSettledAt(3000.0, delivered, emptyList(), ledger))
     }
 }

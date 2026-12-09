@@ -103,7 +103,16 @@ data class Dashboard(
     val repairsProfit: Double, val deliveredCount: Int, val usedProfit: Double, val expenses: Double,
     val openRepairs: Int, val readyRepairs: Int, val lowStock: Int, val customersDebt: Double,
     val week: List<DaySales>,
-)
+    /** Details behind the total profit (shown when the card is tapped). */
+    val repairLines: List<ProfitLine> = emptyList(),
+    val usedLines: List<ProfitLine> = emptyList(),
+    val expenseLines: List<ProfitLine> = emptyList(),
+) {
+    /** Desktop statistics "الربح الصافي": sales + repairs (shop share) + used phones − expenses. */
+    val totalProfit: Double get() = salesProfit + repairsProfit + usedProfit - expenses
+}
+
+data class ProfitLine(val label: String, val amount: Double)
 
 val REPAIR_STATUSES = listOf("received", "diagnosing", "waiting_parts", "in_repair", "ready", "delivered", "cancelled")
 
@@ -531,6 +540,11 @@ class Repo(val sb: Supabase) {
         .put("usedProfit", d.usedProfit).put("expenses", d.expenses).put("openRepairs", d.openRepairs)
         .put("readyRepairs", d.readyRepairs).put("lowStock", d.lowStock).put("customersDebt", d.customersDebt)
         .put("week", JSONArray().apply { d.week.forEach { put(JSONObject().put("day", it.day.toString()).put("total", it.total)) } })
+        .put("repairLines", linesJson(d.repairLines)).put("usedLines", linesJson(d.usedLines)).put("expenseLines", linesJson(d.expenseLines))
+
+    private fun linesJson(l: List<ProfitLine>) = JSONArray().apply { l.forEach { put(JSONObject().put("l", it.label).put("a", it.amount)) } }
+    private fun linesOf(a: JSONArray?): List<ProfitLine> =
+        if (a == null) emptyList() else List(a.length()) { a.getJSONObject(it).let { o -> ProfitLine(o.optString("l"), o.optDouble("a", 0.0)) } }
 
     private fun dashboardFromJson(o: JSONObject): Dashboard {
         val w = o.getJSONArray("week")
@@ -539,6 +553,7 @@ class Repo(val sb: Supabase) {
             o.getDouble("repairsProfit"), o.getInt("deliveredCount"), o.getDouble("usedProfit"), o.getDouble("expenses"),
             o.getInt("openRepairs"), o.getInt("readyRepairs"), o.getInt("lowStock"), o.getDouble("customersDebt"),
             List(w.length()) { DaySales(LocalDate.parse(w.getJSONObject(it).getString("day")), w.getJSONObject(it).getDouble("total")) },
+            linesOf(o.optJSONArray("repairLines")), linesOf(o.optJSONArray("usedLines")), linesOf(o.optJSONArray("expenseLines")),
         )
     }
 
@@ -567,26 +582,23 @@ class Repo(val sb: Supabase) {
         val itemProfit = items.sumOf { it.d("qty") * (it.d("unit_price") - it.d("unit_cost")) }
         val byDay = allSales.groupBy { dayOf(it.s("created_at")) }
         val openList = open.await()
-        val deliveredList = delivered.await()
-        val repIds = deliveredList.map { it.s("id") }.filter { it.isNotBlank() }
-        val partsCost = runCatching {
-            repIds.chunked(100).flatMap { chunk ->
-                sb.select("repair_parts", "select=*&repair_id=in.(" + chunk.joinToString(",") + ")")
-            }.sumOf { it.d("qty") * it.d("unit_cost") }
-        }.getOrDefault(0.0)
+        val todayPays = pays.await()
+        val repairs = paidRepairsToday(today, delivered.await(), todayPays)
+        val usedList = used.await()
+        val expList = expenses.await()
 
         Dashboard(
             salesTotal = todaySales.sumOf { it.d("total") },
             // Desktop "cash today": walk-in sales paid + every customer payment of the day (negative ones subtract).
             cashToday = todaySales.filter { it.s("customer_id").isBlank() }.sumOf { it.d("paid") } +
-                pays.await().sumOf { it.d("amount") },
+                todayPays.sumOf { it.d("amount") },
             salesCount = todaySales.size,
             salesProfit = itemProfit - todaySales.sumOf { it.d("discount") },
-            // Desktop: repair profit = final price minus the cost of the parts used.
-            repairsProfit = deliveredList.sumOf { it.d("final_cost") } - partsCost,
-            deliveredCount = deliveredList.size,
-            usedProfit = used.await().sumOf { it.d("sold_price") - it.d("buy_price") },
-            expenses = expenses.await().sumOf { it.d("amount") },
+            // Desktop 1.16.5: the shop's share (after the technician's) of repairs delivered and paid today.
+            repairsProfit = repairs.sumOf { it.amount },
+            deliveredCount = repairs.size,
+            usedProfit = usedList.sumOf { it.d("sold_price") - it.d("buy_price") },
+            expenses = expList.sumOf { it.d("amount") },
             openRepairs = openList.size,
             readyRepairs = openList.count { it.s("status") == "ready" },
             lowStock = prods.await().count {
@@ -597,7 +609,57 @@ class Repo(val sb: Supabase) {
                 val d = weekFrom.plusDays(i.toLong())
                 DaySales(d, byDay[d].orEmpty().sumOf { it.d("total") })
             },
+            repairLines = repairs,
+            usedLines = usedList.map {
+                ProfitLine(listOf(it.s("brand"), it.s("model")).filter { x -> x.isNotBlank() }.joinToString(" ").ifBlank { "—" }, it.d("sold_price") - it.d("buy_price"))
+            },
+            expenseLines = expList.map {
+                ProfitLine(it.s("category").ifBlank { "—" } + (if (it.s("notes").isNotBlank()) " — " + it.s("notes") else ""), it.d("amount"))
+            },
         )
+    }
+
+    private fun instant(iso: String): Instant? = runCatching { Instant.parse(normalizeIso(iso)) }.getOrNull()
+
+    private suspend fun inIds(table: String, select: String, col: String, ids: List<String>, extra: String = ""): List<JSONObject> =
+        ids.filter { it.isNotBlank() }.distinct().chunked(100).flatMap { sb.select(table, "select=$select&$col=in.(" + it.joinToString(",") + ")$extra") }
+
+    /**
+     * Desktop statistics: delivered repairs whose payment was completed today, each with the
+     * shop's share. Candidates: delivered today, or belonging to a customer who paid today.
+     */
+    private suspend fun paidRepairsToday(today: LocalDate, deliveredToday: List<JSONObject>, todayPays: List<JSONObject>): List<ProfitLine> {
+        val payers = todayPays.map { it.s("party_id") }
+        val older = runCatching { inIds("repairs", "*", "customer_id", payers, "&status=eq.delivered") }.getOrDefault(emptyList())
+        val cands = (deliveredToday + older).distinctBy { it.s("id") }
+        if (cands.isEmpty()) return emptyList()
+        val ids = cands.map { it.s("id") }
+        val custs = cands.map { it.s("customer_id") }
+        val repPays = inIds("payments", "*", "ref_id", ids, "&ref_type=eq.repair").groupBy { it.s("ref_id") }
+        val parts = runCatching { inIds("repair_parts", "*", "repair_id", ids) }.getOrDefault(emptyList())
+            .groupBy({ it.s("repair_id") }, { PartCost(it.d("qty"), it.d("unit_cost"), it.d("unit_price")) })
+        // Each customer's whole account: sales and delivered repairs (+), payments (−).
+        val ledger = HashMap<String, MutableList<LedgerEv>>()
+        fun add(c: String, at: String, v: Double) { instant(at)?.let { ledger.getOrPut(c) { ArrayList() }.add(LedgerEv(it, v)) } }
+        inIds("sales", "customer_id,total,created_at", "customer_id", custs).forEach { add(it.s("customer_id"), it.s("created_at"), it.d("total")) }
+        inIds("repairs", "customer_id,final_cost,delivered_at,created_at", "customer_id", custs, "&status=eq.delivered")
+            .forEach { add(it.s("customer_id"), it.sn("delivered_at") ?: it.s("created_at"), it.d("final_cost")) }
+        inIds("payments", "party_id,amount,created_at", "party_id", custs, "&party_type=eq.customer")
+            .forEach { add(it.s("party_id"), it.s("created_at"), -it.d("amount")) }
+        return cands.mapNotNull { r ->
+            val id = r.s("id")
+            val delivered = instant(r.sn("delivered_at") ?: r.s("created_at")) ?: return@mapNotNull null
+            val own = repPays[id].orEmpty().mapNotNull { p -> instant(p.s("created_at"))?.let { LedgerEv(it, p.d("amount")) } }
+            val at = repairSettledAt(r.d("final_cost"), delivered, own, ledger[r.s("customer_id")].orEmpty()) ?: return@mapNotNull null
+            if (at.atZone(zone).toLocalDate() != today) return@mapNotNull null
+            val t = TechRepair(
+                id, if (r.isNull("number")) null else r.optLong("number"), r.s("device"), r.sn("worker_id"), "delivered",
+                if (r.isNull("final_cost")) null else r.d("final_cost"), r.d("estimated_cost"), r.s("split").ifBlank { "half" },
+                if (r.isNull("shop_share") || !r.has("shop_share")) null else r.d("shop_share"),
+                if (r.isNull("tech_share") || !r.has("tech_share")) null else r.d("tech_share"), "",
+            )
+            ProfitLine((t.number?.let { "N° $it — " } ?: "") + t.device, repairShopShare(t, parts[id].orEmpty()))
+        }
     }
 
     /** filter: "open" | "ready" | "all" */

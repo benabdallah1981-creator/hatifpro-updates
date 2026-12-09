@@ -19,6 +19,9 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -103,11 +106,10 @@ private fun DashboardBody(d: Dashboard, cur: String, goTab: (Int) -> Unit, top: 
             Stat(tr("ربح المبيعات"), money(d.salesProfit, cur), tr("الصندوق اليوم {0}", money(d.cashToday, cur)), HP.Success, Modifier.weight(1f), Icons.Filled.TrendingUp)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Stat(tr("ربح الصيانة"), money(d.repairsProfit, cur), tr("{0} جهاز مُسلَّم اليوم", d.deliveredCount), HP.Primary, Modifier.weight(1f), Icons.Filled.Build)
-            // Same "net profit" as the desktop statistics: sales + repairs + used phones − expenses.
-            val net = d.salesProfit + d.repairsProfit + d.usedProfit - d.expenses
-            Stat(tr("المصاريف"), money(d.expenses, cur), tr("الربح الصافي {0}", money(net, cur)), HP.Danger, Modifier.weight(1f), Icons.Filled.ReceiptLong)
+            Stat(tr("ربح الصيانة"), money(d.repairsProfit, cur), tr("{0} مسلَّم ومدفوع", d.deliveredCount), HP.Primary, Modifier.weight(1f), Icons.Filled.Build)
+            Stat(tr("المصاريف"), money(d.expenses, cur), tr("{0} مصروف", d.expenseLines.size), HP.Danger, Modifier.weight(1f), Icons.Filled.ReceiptLong)
         }
+        TotalProfit(d, cur)
 
         Card {
             Column {
@@ -122,6 +124,75 @@ private fun DashboardBody(d: Dashboard, cur: String, goTab: (Int) -> Unit, top: 
         Alert(tr("صيانات مفتوحة"), d.openRepairs.toString(), HP.Primary, HP.Primary50, Icons.Filled.Build) { goTab(2) }
         Alert(tr("منتجات تحت الحد الأدنى"), d.lowStock.toString(), HP.Warning, HP.Warning50, Icons.Filled.Inventory2) { goTab(3) }
         Alert(tr("ديون الزبائن"), money(d.customersDebt, cur), HP.Danger, HP.Danger50, Icons.Filled.AccountBalanceWallet) { goTab(4) }
+    }
+}
+
+/** Desktop statistics "الربح الصافي" for today; tap for the details. */
+@Composable
+private fun TotalProfit(d: Dashboard, cur: String) {
+    var open by remember { mutableStateOf(false) }
+    val total = d.totalProfit
+    val fg = if (total >= 0) HP.Success else HP.Danger
+    Row(
+        Modifier.fillMaxWidth().background(if (total >= 0) HP.Success50 else HP.Danger50, RoundedCornerShape(12.dp))
+            .clickable { open = true }.padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.TrendingUp, null, tint = fg, modifier = Modifier.size(26.dp))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(tr("الربح الإجمالي"), fontWeight = FontWeight.Bold)
+            Text(tr("اضغط لرؤية التفاصيل"), color = HP.Muted, fontSize = 11.sp)
+        }
+        Text(signedMoney(total, cur, if (total < 0) "−" else ""), color = fg, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+    }
+    if (open) AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text(tr("الربح الإجمالي") + " — " + tr("اليوم")) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ProfitHead(tr("ربح المبيعات"), tr("{0} فاتورة", d.salesCount), d.salesProfit, cur)
+                ProfitHead(tr("ربح الصيانة"), tr("{0} مسلَّم ومدفوع", d.repairLines.size), d.repairsProfit, cur)
+                d.repairLines.forEach { ProfitItem(it.label, it.amount, cur) }
+                if (d.usedLines.isNotEmpty() || d.usedProfit != 0.0) {
+                    ProfitHead(tr("ربح الهواتف المستعملة"), tr("{0} مُباع", d.usedLines.size), d.usedProfit, cur)
+                    d.usedLines.forEach { ProfitItem(it.label, it.amount, cur) }
+                }
+                ProfitHead(tr("المصاريف"), tr("{0} مصروف", d.expenseLines.size), -d.expenses, cur)
+                d.expenseLines.forEach { ProfitItem(it.label, -it.amount, cur) }
+                Row(
+                    Modifier.fillMaxWidth().background(if (total >= 0) HP.Success50 else HP.Danger50, RoundedCornerShape(10.dp)).padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("= " + tr("الربح الإجمالي"), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text(signedMoney(total, cur, if (total < 0) "−" else ""), fontWeight = FontWeight.Bold, color = fg, fontSize = 17.sp)
+                }
+                Text(
+                    tr("ربح الصيانة = حصة المحل بعد حصة الفني، ويُحسب يوم اكتمال الدفع، مثل إحصائيات الحاسوب. الأجور لا تدخل في الربح."),
+                    color = HP.Muted, fontSize = 11.sp,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { open = false }) { Text(tr("إغلاق")) } },
+    )
+}
+
+@Composable
+private fun ProfitHead(title: String, sub: String, v: Double, cur: String) {
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.Bold)
+            Text(sub, color = HP.Muted, fontSize = 11.sp)
+        }
+        Text(signedMoney(v, cur), fontWeight = FontWeight.Bold, color = if (v < 0) HP.Danger else HP.Success)
+    }
+}
+
+@Composable
+private fun ProfitItem(label: String, v: Double, cur: String) {
+    Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("• " + bidi(label), color = HP.Muted, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 2)
+        Text(signedMoney(v, cur), fontSize = 12.sp, color = HP.Muted)
     }
 }
 

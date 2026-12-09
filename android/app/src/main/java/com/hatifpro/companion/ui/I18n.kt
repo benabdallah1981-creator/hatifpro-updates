@@ -608,4 +608,11 @@ private val TR: Map<String, Array<String>> = mapOf(
     "بدون فني" to arrayOf("Sans technicien", "No technician"),
     "التقسيم" to arrayOf("Partage", "Split"),
     "هذه الخاصية تحتاج برنامج الحاسوب 1.16.5 أو أحدث. حدّث برنامج الحاسوب ثم أعد المحاولة." to arrayOf("Cette fonction nécessite le logiciel PC 1.16.5 ou plus récent. Mettez-le à jour puis réessayez.", "This feature needs the desktop app 1.16.5 or newer. Update the desktop app, then try again."),
+    "{0} مسلَّم ومدفوع" to arrayOf("{0} livrés et payés", "{0} delivered and paid"),
+    "{0} مصروف" to arrayOf("{0} dépense(s)", "{0} expense(s)"),
+    "{0} مُباع" to arrayOf("{0} vendu(s)", "{0} sold"),
+    "اضغط لرؤية التفاصيل" to arrayOf("Touchez pour voir le détail", "Tap to see the details"),
+    "الربح الإجمالي" to arrayOf("Bénéfice total", "Total profit"),
+    "ربح الصيانة = حصة المحل بعد حصة الفني، ويُحسب يوم اكتمال الدفع، مثل إحصائيات الحاسوب. الأجور لا تدخل في الربح." to arrayOf("Bénéfice réparations = part du magasin après la part du technicien, compté le jour où le paiement est complet, comme les statistiques du PC. Les salaires ne sont pas déduits.", "Repair profit = the shop's share after the technician's, counted on the day payment is complete, like the desktop statistics. Wages are not deducted."),
+    "ربح الهواتف المستعملة" to arrayOf("Bénéfice occasion", "Used phones profit"),
 )
