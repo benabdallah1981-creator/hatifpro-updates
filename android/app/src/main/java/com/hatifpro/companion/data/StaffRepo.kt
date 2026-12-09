@@ -143,7 +143,17 @@ private suspend fun Repo.byIds(table: String, ids: Collection<String?>): Map<Str
 }
 
 /** Readable line for each move (by id), like the desktop: invoice number, customer name… */
-suspend fun Repo.describeMoves(moves: List<CashMove>): Map<String, String> = coroutineScope {
+/** Readable line of a cash move, and the invoice it belongs to (when it still exists). */
+data class MoveDesc(val text: String, val saleId: String?)
+
+/** Invoice of each move (by move id), for opening it from the cash box. */
+private fun saleOf(m: CashMove, sales: Map<String, JSONObject>, pays: Map<String, JSONObject>): String? = when (m.kind) {
+    "sales" -> m.refId?.takeIf { it in sales }
+    "pay_customer" -> pays[m.refId]?.takeIf { it.s("ref_type") == "sale" }?.s("ref_id")?.takeIf { it in sales }
+    else -> null
+}
+
+suspend fun Repo.describeMoves(moves: List<CashMove>): Map<String, MoveDesc> = coroutineScope {
     fun refs(vararg k: String) = moves.filter { it.kind in k }.map { it.refId }
     val sales0 = async { byIds("sales", refs("sales")) }
     val pays = async { byIds("payments", refs("pay_customer", "pay_supplier")) }
@@ -162,7 +172,7 @@ suspend fun Repo.describeMoves(moves: List<CashMove>): Map<String, String> = cor
     fun gone(t: String) = t + " (" + tr("محذوفة") + ")"
     fun no(o: JSONObject?) = o?.let { " N° " + it.s("number") } ?: ""
     moves.associate { m ->
-        m.id to when (m.kind) {
+        m.id to MoveDesc(when (m.kind) {
             "manual_in", "manual_out" ->
                 tr(if (m.kind == "manual_in") "إدخال يدوي" else "إخراج يدوي") + (if (m.note.isNotBlank()) ": " + m.note else "")
             "sales" -> {
@@ -198,7 +208,7 @@ suspend fun Repo.describeMoves(moves: List<CashMove>): Map<String, String> = cor
                     (if (m.amount > 0) " — " + tr("بيع") else "")
             }
             else -> tr("أخرى")
-        }
+        }, saleOf(m, sales, p))
     }
 }
 

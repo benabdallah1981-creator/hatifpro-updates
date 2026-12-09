@@ -68,6 +68,7 @@ import com.hatifpro.companion.data.cashBook
 import com.hatifpro.companion.data.cashCount
 import com.hatifpro.companion.data.cashMove
 import com.hatifpro.companion.data.describeMoves
+import com.hatifpro.companion.data.MoveDesc
 import com.hatifpro.companion.data.normalizeIso
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -110,6 +111,7 @@ fun CashScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit, onClose: () -> Un
     var counting by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(0) } // +1 add, −1 take
     var openDay by remember { mutableStateOf<CashDay?>(null) }
+    var openSale by remember { mutableStateOf<String?>(null) }
     var filter by rememberSaveable { mutableStateOf("all") }
 
     Column(Modifier.fillMaxSize()) {
@@ -182,7 +184,7 @@ fun CashScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit, onClose: () -> Un
                         item { Text(tr("الإدخال والإخراج اليدوي"), fontWeight = FontWeight.Bold) }
                     }
                     if (shownMoves.isEmpty()) item { Text(tr("لا توجد حركات بعد"), color = HP.Muted, modifier = Modifier.padding(8.dp)) }
-                    items(shownNewest, key = { it.id }) { m -> MoveRow(m, desc[m.id], cur) }
+                    items(shownNewest, key = { it.id }) { m -> MoveRow(m, desc[m.id], cur) { openSale = it } }
                     if (!isAdmin) item {
                         Text(tr("«عدّ الدرج»: عُدّ النقود واكتب المبلغ. «أخذت مالاً» أو «أضفت مالاً»: مع كتابة السبب."), color = HP.Muted, fontSize = 13.sp)
                     }
@@ -193,7 +195,7 @@ fun CashScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit, onClose: () -> Un
                     }
                 }
             }
-            openDay?.let { d -> DayDialog(repo, d, data.names, cur, onAuthLost) { openDay = null } }
+            openDay?.let { d -> DayDialog(repo, d, data.names, cur, onAuthLost, onSale = { openSale = it }) { openDay = null } }
         }
     }
 
@@ -201,6 +203,8 @@ fun CashScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit, onClose: () -> Un
         val first = (l.state as? Load.Ok)?.value?.counts?.isEmpty() ?: true
         CountDialog(repo, cur, first, isAdmin, onDismiss = { counting = false }) { counting = false; l.reload() }
     }
+    // Tap on an invoice line: the same invoice view as the sales history.
+    openSale?.let { id -> SaleViewDialog(repo, shop, id, onAuthLost, onClose = { openSale = null }) { l.reload() } }
     if (moving != 0) MoveDialog(repo, moving, cur, onDismiss = { moving = 0 }) { moving = 0; l.reload() }
 }
 
@@ -236,14 +240,17 @@ private fun SumRow(label: String, value: String, color: Color, onClick: (() -> U
 }
 
 @Composable
-private fun MoveRow(m: CashMove, desc: String?, cur: String) {
+private fun MoveRow(m: CashMove, desc: MoveDesc?, cur: String, onSale: (String) -> Unit) {
+    val sale = desc?.saleId
     Row(
-        Modifier.fillMaxWidth().background(HP.Surface, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().background(HP.Surface, RoundedCornerShape(10.dp))
+            .let { if (sale != null) it.clickable { onSale(sale) } else it }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(timeOf(m.createdAt), color = HP.Muted, fontSize = 12.sp)
         Spacer(Modifier.width(10.dp))
-        Text(bidi(desc ?: "…"), fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Text(bidi(desc?.text ?: "…"), fontSize = 14.sp, color = if (sale != null) HP.Primary else HP.Text, modifier = Modifier.weight(1f))
         Text(signed(m.amount, cur), fontWeight = FontWeight.Bold, color = if (m.amount > 0) HP.Success else HP.Danger)
     }
 }
@@ -272,7 +279,10 @@ private fun DayRow(d: CashDay, cur: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun DayDialog(repo: Repo, d: CashDay, names: Map<String, String>, cur: String, onAuthLost: () -> Unit, onDismiss: () -> Unit) {
+private fun DayDialog(
+    repo: Repo, d: CashDay, names: Map<String, String>, cur: String, onAuthLost: () -> Unit,
+    onSale: (String) -> Unit, onDismiss: () -> Unit,
+) {
     val descL = rememberLoad(d.day, onAuthLost = onAuthLost) { repo.describeMoves(d.moves) }
     val desc = (descL.state as? Load.Ok)?.value.orEmpty()
     AlertDialog(
@@ -295,7 +305,7 @@ private fun DayDialog(repo: Repo, d: CashDay, names: Map<String, String>, cur: S
                     }
                 }
                 if (d.moves.isEmpty()) Text(tr("لا توجد حركات بعد"), color = HP.Muted)
-                d.moves.asReversed().forEach { m -> MoveRow(m, desc[m.id], cur) }
+                d.moves.asReversed().forEach { m -> MoveRow(m, desc[m.id], cur, onSale) }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(tr("إغلاق")) } },
