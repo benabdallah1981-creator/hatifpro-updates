@@ -158,9 +158,9 @@ class Repo(val sb: Supabase) {
     fun cachedRepairs(filter: String): List<Repair>? = sb.cached("repairs", repairsQuery(filter), repairsMax(filter))?.map { it.toRepair() }
     fun cachedBalances(kind: String): List<Balance>? {
         val (view, table) = balanceTables(kind)
-        val bal = sb.cached(view, "select=*&balance=gt.0") ?: return null
+        val bal = sb.cached(view, balanceQuery(kind)) ?: return null
         val people = sb.cached(table, "select=*") ?: return null
-        return toBalances(bal, people)
+        return toBalances(kind, bal, people)
     }
     fun cachedDashboard(): Dashboard? = Cache.peekText("dashboard|${sb.baseUrl}|${sb.userId}")?.let { runCatching { dashboardFromJson(JSONObject(it)) }.getOrNull() }
 
@@ -689,15 +689,25 @@ class Repo(val sb: Supabase) {
     /** kind: "customer" | "supplier"; positive balance = they owe / we owe. */
     suspend fun balances(kind: String): List<Balance> = coroutineScope {
         val (view, table) = balanceTables(kind)
-        val bal = async { sb.selectCached(view, "select=*&balance=gt.0") }
+        val bal = async { sb.selectCached(view, balanceQuery(kind)) }
         val people = async { sb.selectCached(table, "select=*") }
-        toBalances(bal.await(), people.await())
+        toBalances(kind, bal.await(), people.await())
     }
 
     private fun balanceTables(kind: String) =
         if (kind == "supplier") "supplier_balances" to "suppliers" else "customer_balances" to "customers"
 
-    private fun toBalances(bal: List<JSONObject>, people: List<JSONObject>): List<Balance> {
+    /** Customers: every balance (all customers are listed). Suppliers: only those we owe. */
+    private fun balanceQuery(kind: String) = if (kind == "supplier") "select=*&balance=gt.0" else "select=*"
+
+    private fun toBalances(kind: String, bal: List<JSONObject>, people: List<JSONObject>): List<Balance> {
+        if (kind != "supplier") {
+            // Every customer that is not archived, even with nothing owed; biggest debts first.
+            val b = bal.associate { it.s("id") to it.d("balance") }
+            return people.filter { !it.optBoolean("archived", false) }
+                .map { Balance(it.s("id"), it.s("name").ifBlank { "—" }, it.s("phone"), b[it.s("id")] ?: 0.0) }
+                .sortedWith(compareByDescending<Balance> { it.balance }.thenBy { it.name.lowercase() })
+        }
         val p = people.associateBy { it.s("id") }
         return bal.map {
             val who = p[it.s("id")]

@@ -101,6 +101,9 @@ private val moneyFmt = DecimalFormat("#,##0.##", DecimalFormatSymbols(Locale.US)
 fun ltr(s: String) = "\u2066$s\u2069"
 
 fun money(v: Double, currency: String) = ltr("${moneyFmt.format(v)} $currency")
+/** "+100 DZD" / "−100 DZD": the sign stays before the number in Arabic too. */
+fun signedMoney(v: Double, currency: String, sign: String = if (v > 0) "+" else if (v < 0) "−" else "") =
+    ltr("$sign${moneyFmt.format(Math.abs(v))} $currency")
 /** Plain number for editable fields (no grouping, no direction marks). */
 fun numInput(v: Double): String = if (v == Math.floor(v)) v.toLong().toString() else "%.2f".format(java.util.Locale.US, v)
 

@@ -127,11 +127,11 @@ private fun salarySlip(shop: Shop, w: Worker, m: WorkerMonth, pay: WorkerPay?): 
         appendLine(tr("الفترة") + ": " + cycleLabel(w, m.period))
         appendLine(tr("يُستحق يوم") + ": " + dmy(m.cycle.due))
         appendLine(tr(if (w.payType == "daily") "أيام العمل × أجر اليوم" else "الأجر الشهري") + ": " + mo(m.base))
-        if (m.deduct > 0) appendLine(tr("خصم الغياب") + ": −" + mo(m.deduct))
-        if (m.extraAmt > 0) appendLine(tr("عمل إضافي") + ": +" + mo(m.extraAmt))
+        if (m.deduct > 0) appendLine(tr("خصم الغياب") + ": " + signedMoney(m.deduct, cur, "−"))
+        if (m.extraAmt > 0) appendLine(tr("عمل إضافي") + ": " + signedMoney(m.extraAmt, cur, "+"))
         appendLine(tr("المستحق") + ": " + mo(m.due))
-        if (m.advances > 0) appendLine(tr("التسبيقات") + ": −" + mo(m.advances))
-        if (m.salaries > 0) appendLine(tr("الأجر المدفوع") + ": −" + mo(m.salaries))
+        if (m.advances > 0) appendLine(tr("التسبيقات") + ": " + signedMoney(m.advances, cur, "−"))
+        if (m.salaries > 0) appendLine(tr("الأجر المدفوع") + ": " + signedMoney(m.salaries, cur, "−"))
         pay?.let { appendLine(payKindLabel(it.kind) + ": " + mo(it.amount)) }
         append(tr("الباقي له") + ": " + mo(m.rest))
     }
@@ -439,11 +439,11 @@ private fun MonthCalc(w: Worker, m: WorkerMonth, cur: String) {
         CalcRow(tr(if (w.payType == "daily") "أيام العمل × أجر اليوم" else "الأجر الشهري"), money(m.base, cur))
         if (m.deduct > 0) CalcRow(
             tr("خصم الغياب") + " (${m.absent} " + tr("غياب") + (if (m.half > 0) " + ${m.half} " + tr("نصف يوم") else "") + ")",
-            "−" + money(m.deduct, cur), HP.Danger,
+            signedMoney(m.deduct, cur, "−"), HP.Danger,
         )
-        if (m.extra > 0 && w.payType != "daily") CalcRow(tr("عمل إضافي") + " (${m.extra})", "+" + money(m.extraAmt, cur), HP.Success)
-        if (m.advances > 0) CalcRow(tr("التسبيقات"), "−" + money(m.advances, cur), HP.Danger)
-        if (m.salaries > 0) CalcRow(tr("مدفوع سابقاً"), "−" + money(m.salaries, cur), HP.Danger)
+        if (m.extra > 0 && w.payType != "daily") CalcRow(tr("عمل إضافي") + " (${m.extra})", signedMoney(m.extraAmt, cur, "+"), HP.Success)
+        if (m.advances > 0) CalcRow(tr("التسبيقات"), signedMoney(m.advances, cur, "−"), HP.Danger)
+        if (m.salaries > 0) CalcRow(tr("مدفوع سابقاً"), signedMoney(m.salaries, cur, "−"), HP.Danger)
         CalcRow(tr("الباقي له"), money(m.rest, cur), HP.Primary, bold = true)
     }
 }
@@ -550,7 +550,7 @@ private fun ShareDialog(repo: Repo, shop: Shop, w: Worker, s: ShareSum, onDismis
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.fillMaxWidth().background(HP.Bg, RoundedCornerShape(10.dp)).padding(10.dp)) {
                     CalcRow(tr("حصة الفني") + " (${s.n} " + tr("جهاز") + ")", money(s.earned, cur))
-                    if (s.paid > 0) CalcRow(tr("مدفوع سابقاً"), "−" + money(s.paid, cur), HP.Danger)
+                    if (s.paid > 0) CalcRow(tr("مدفوع سابقاً"), signedMoney(s.paid, cur, "−"), HP.Danger)
                     CalcRow(tr("الباقي له"), money(s.rest, cur), HP.Primary, bold = true)
                 }
                 AmountField(amount, { amount = it.replace("-", "") }, tr("المبلغ"), cur)

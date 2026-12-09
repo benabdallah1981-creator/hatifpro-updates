@@ -84,7 +84,7 @@ fun timeOf(iso: String): String = try {
     ltr(Instant.parse(normalizeIso(iso)).atZone(zone).format(DateTimeFormatter.ofPattern("HH:mm")))
 } catch (_: Exception) { "" }
 
-fun signed(v: Double, cur: String) = (if (v > 0) "+" else if (v < 0) "−" else "") + money(Math.abs(v), cur)
+fun signed(v: Double, cur: String) = signedMoney(v, cur)
 
 /** ✓ مطابق / عجز / زيادة (or "starting point" for the first count), like the desktop badge. */
 @Composable
@@ -258,8 +258,8 @@ private fun DayRow(d: CashDay, cur: String, onClick: () -> Unit) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(tr("في بداية اليوم") + " " + (d.start?.let { money(it, cur) } ?: "—"), color = HP.Muted, fontSize = 12.sp)
-                if (d.inn > 0) Text("+" + money(d.inn, cur), color = HP.Success, fontSize = 12.sp)
-                if (d.out > 0) Text("−" + money(d.out, cur), color = HP.Danger, fontSize = 12.sp)
+                if (d.inn > 0) Text(signedMoney(d.inn, cur, "+"), color = HP.Success, fontSize = 12.sp)
+                if (d.out > 0) Text(signedMoney(d.out, cur, "−"), color = HP.Danger, fontSize = 12.sp)
             }
             d.counts.forEach { c ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -281,8 +281,8 @@ private fun DayDialog(repo: Repo, d: CashDay, names: Map<String, String>, cur: S
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 KV(tr("في بداية اليوم"), d.start?.let { money(it, cur) } ?: "—")
-                KV(tr("دخل نقداً"), "+" + money(d.inn, cur))
-                KV(tr("خرج"), "−" + money(d.out, cur))
+                KV(tr("دخل نقداً"), signedMoney(d.inn, cur, "+"))
+                KV(tr("خرج"), signedMoney(d.out, cur, "−"))
                 KV(tr("نهاية اليوم"), d.end?.let { money(it, cur) } ?: "—")
                 d.counts.forEach { c ->
                     Column(Modifier.fillMaxWidth().background(HP.Bg, RoundedCornerShape(8.dp)).padding(8.dp)) {

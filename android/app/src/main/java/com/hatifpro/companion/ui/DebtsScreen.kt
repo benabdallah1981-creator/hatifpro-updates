@@ -146,7 +146,7 @@ fun DebtsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
                                     fontWeight = FontWeight.Bold,
                                 )
                                 Text(
-                                    money(list.sumOf { it.balance }, shop.currency),
+                                    money(list.sumOf { it.balance.coerceAtLeast(0.0) }, shop.currency),
                                     fontWeight = FontWeight.Bold, color = HP.Danger,
                                 )
                             }
@@ -223,7 +223,11 @@ private fun DebtRow(
     Card {
         Column {
             // Big debts in red, smaller ones in orange (10 000 and more counts as big).
-            val (fg, bg) = if (b.balance >= 10_000) HP.Danger to HP.Danger50 else HP.Warning to HP.Warning50
+            val (fg, bg) = when {
+                b.balance >= 10_000 -> HP.Danger to HP.Danger50
+                b.balance > 0.009 -> HP.Warning to HP.Warning50
+                else -> HP.Success to HP.Success50 // nothing owed (or credit in the customer's favour)
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Avatar(b.name, fg, bg)
                 Spacer(Modifier.width(10.dp))
