@@ -127,6 +127,8 @@ fun CashScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit, onClose: () -> Un
             val shownMoves = if (isAdmin) day.moves.filter {
                 filter == "all" || (filter == "in" && it.amount > 0) || (filter == "out" && it.amount < 0)
             } else mineToday
+            // Newest first (the desktop lists them oldest first).
+            val shownNewest = shownMoves.reversed()
             val descL = rememberLoad(shownMoves.map { it.id }, onAuthLost = onAuthLost) { repo.describeMoves(shownMoves) }
             val desc = (descL.state as? Load.Ok)?.value.orEmpty()
 
@@ -180,7 +182,7 @@ fun CashScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit, onClose: () -> Un
                         item { Text(tr("الإدخال والإخراج اليدوي"), fontWeight = FontWeight.Bold) }
                     }
                     if (shownMoves.isEmpty()) item { Text(tr("لا توجد حركات بعد"), color = HP.Muted, modifier = Modifier.padding(8.dp)) }
-                    items(shownMoves, key = { it.id }) { m -> MoveRow(m, desc[m.id], cur) }
+                    items(shownNewest, key = { it.id }) { m -> MoveRow(m, desc[m.id], cur) }
                     if (!isAdmin) item {
                         Text(tr("«عدّ الدرج»: عُدّ النقود واكتب المبلغ. «أخذت مالاً» أو «أضفت مالاً»: مع كتابة السبب."), color = HP.Muted, fontSize = 13.sp)
                     }
@@ -293,7 +295,7 @@ private fun DayDialog(repo: Repo, d: CashDay, names: Map<String, String>, cur: S
                     }
                 }
                 if (d.moves.isEmpty()) Text(tr("لا توجد حركات بعد"), color = HP.Muted)
-                d.moves.forEach { m -> MoveRow(m, desc[m.id], cur) }
+                d.moves.asReversed().forEach { m -> MoveRow(m, desc[m.id], cur) }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(tr("إغلاق")) } },
