@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hatifpro.companion.data.Customer
+import com.hatifpro.companion.data.CustomerInfo
 import com.hatifpro.companion.data.Repo
 import com.hatifpro.companion.data.phoneKey
 import kotlinx.coroutines.launch
@@ -49,15 +50,16 @@ import kotlinx.coroutines.launch
 @Composable
 fun NewCustomerDialog(
     repo: Repo, onAuthLost: () -> Unit, initialName: String = "",
+    edit: CustomerInfo? = null,
     onDismiss: () -> Unit, onSaved: (Customer) -> Unit,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var name by remember { mutableStateOf(initialName.trim()) }
-    var phone by remember { mutableStateOf("") }
-    var address by remember { mutableStateOf("") }
-    var limit by remember { mutableStateOf("") }
-    var notes by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf(edit?.name ?: initialName.trim()) }
+    var phone by remember { mutableStateOf(edit?.phone ?: "") }
+    var address by remember { mutableStateOf(edit?.address ?: "") }
+    var limit by remember { mutableStateOf(edit?.creditLimit?.takeIf { it > 0 }?.let { numInput(it) } ?: "") }
+    var notes by remember { mutableStateOf(edit?.notes ?: "") }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
     var dup by remember { mutableStateOf<Customer?>(null) }
@@ -85,7 +87,8 @@ fun NewCustomerDialog(
     fun save(force: Boolean) {
         err = null
         if (name.isBlank()) { err = tr("أدخل اسم الزبون"); return }
-        val all = (data.state as? Load.Ok)?.value?.first.orEmpty()
+        // The customer being edited is not a duplicate of itself.
+        val all = (data.state as? Load.Ok)?.value?.first.orEmpty().filter { it.id != edit?.id && !it.archived }
         if (!force) {
             val pk = phoneKey(phone)
             val same = all.firstOrNull { pk.length >= 8 && phoneKey(it.phone) == pk }
@@ -96,9 +99,15 @@ fun NewCustomerDialog(
         scope.launch {
             try {
                 val lim = if (isAdmin) limit.replace(',', '.').toDoubleOrNull() else null
-                val c = repo.addCustomer(name, phone, address, notes, lim)
-                toast(ctx, tr("تمت إضافة الزبون ✅"))
-                onSaved(c)
+                if (edit != null) {
+                    val c = repo.updateCustomer(edit.id, name, phone, address, notes, lim, setLimit = isAdmin)
+                    toast(ctx, tr("تم حفظ التعديل ✅"))
+                    onSaved(Customer(c.id, c.name, c.phone, creditLimit = c.creditLimit))
+                } else {
+                    val c = repo.addCustomer(name, phone, address, notes, lim)
+                    toast(ctx, tr("تمت إضافة الزبون ✅"))
+                    onSaved(c)
+                }
             } catch (e: Exception) {
                 err = errorText(e)
             }
@@ -109,7 +118,7 @@ fun NewCustomerDialog(
     val ltr = TextStyle(textDirection = TextDirection.Ltr, fontSize = 16.sp)
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(tr("زبون جديد")) },
+        title = { Text(if (edit != null) tr("تعديل الزبون") else tr("زبون جديد")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
@@ -163,8 +172,14 @@ fun NewCustomerDialog(
                     if (c.phone.isNotBlank()) Text("⁦${c.phone}⁩", color = HP.Muted)
                 }
             },
-            confirmButton = { ActionButton(tr("استعمال الزبون الموجود"), HP.Primary) { dup = null; onSaved(c) } },
-            dismissButton = { TextButton(onClick = { dup = null; save(force = true) }) { Text(tr("إضافة رغم ذلك")) } },
+            confirmButton = {
+                if (edit != null) ActionButton(tr("حفظ رغم ذلك"), HP.Primary) { dup = null; save(force = true) }
+                else ActionButton(tr("استعمال الزبون الموجود"), HP.Primary) { dup = null; onSaved(c) }
+            },
+            dismissButton = {
+                if (edit != null) TextButton(onClick = { dup = null }) { Text(tr("إلغاء")) }
+                else TextButton(onClick = { dup = null; save(force = true) }) { Text(tr("إضافة رغم ذلك")) }
+            },
         )
     }
 }

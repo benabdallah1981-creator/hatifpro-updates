@@ -94,6 +94,10 @@ data class Repair(
 
 data class RepairPart(val name: String, val qty: Double, val unitPrice: Double)
 
+data class CustomerInfo(
+    val id: String, val name: String, val phone: String, val address: String, val notes: String, val creditLimit: Double,
+)
+
 data class Balance(val id: String, val name: String, val phone: String, val balance: Double)
 
 data class DaySales(val day: LocalDate, val total: Double)
@@ -505,6 +509,25 @@ class Repo(val sb: Supabase) {
         sb.single("customers", "select=*&id=eq.${Supabase.enc(id)}")?.let {
             Customer(it.s("id"), it.s("name"), it.s("phone"), creditLimit = it.d("credit_limit"), archived = it.optBoolean("archived", false))
         }
+
+    /** Every field of one customer, for the details and edit form. */
+    suspend fun customerInfo(id: String): CustomerInfo? =
+        sb.selectCached("customers", "select=*&id=eq.${Supabase.enc(id)}", 1).firstOrNull()?.let {
+            CustomerInfo(it.s("id"), it.s("name"), it.s("phone"), it.s("address"), it.s("notes"), it.d("credit_limit"))
+        }
+
+    /**
+     * Same fields as the desktop customer form. The credit limit is sent only by the admin
+     * (null leaves it as it is). Writing the same values twice is harmless, so a retry is safe.
+     */
+    suspend fun updateCustomer(id: String, name: String, phone: String, address: String, notes: String, creditLimit: Double?, setLimit: Boolean): CustomerInfo {
+        val row = JSONObject()
+            .put("name", name.trim()).put("phone", phone.trim())
+            .put("address", address.trim()).put("notes", notes.trim())
+        if (setLimit) row.put("credit_limit", creditLimit?.takeIf { it > 0 } ?: JSONObject.NULL)
+        sb.update("customers", id, row)
+        return customerInfo(id) ?: throw ApiException(0, "NOT_SAVED")
+    }
 
     suspend fun customers(): Map<String, Customer> = toCustomers(sb.selectCached("customers", "select=*&order=name.asc"))
 

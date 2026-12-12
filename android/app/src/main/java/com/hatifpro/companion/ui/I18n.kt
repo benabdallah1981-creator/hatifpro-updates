@@ -623,4 +623,9 @@ private val TR: Map<String, Array<String>> = mapOf(
     "{0} منتج · {1} قطعة" to arrayOf("{0} produit(s) · {1} pièce(s)", "{0} product(s) · {1} piece(s)"),
     "خذ {0} من العلبة {1} (يبقى {2})" to arrayOf("Prendre {0} de la boîte {1} (reste {2})", "Take {0} from box {1} ({2} left)"),
     "تُنقل القطع بين العلب من الحاسوب" to arrayOf("Les pièces se déplacent entre boîtes sur l'ordinateur", "Pieces are moved between boxes on the computer"),
+    "سقف الدين" to arrayOf("Plafond de crédit", "Credit limit"),
+    "بلا سقف" to arrayOf("Sans plafond", "No limit"),
+    "تعديل الزبون" to arrayOf("Modifier le client", "Edit customer"),
+    "تم حفظ التعديل ✅" to arrayOf("Modification enregistrée ✅", "Changes saved ✅"),
+    "حفظ رغم ذلك" to arrayOf("Enregistrer quand même", "Save anyway"),
 )

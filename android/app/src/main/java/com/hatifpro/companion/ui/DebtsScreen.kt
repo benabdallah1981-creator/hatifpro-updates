@@ -65,6 +65,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hatifpro.companion.data.Balance
 import com.hatifpro.companion.data.Customer
+import com.hatifpro.companion.data.CustomerInfo
+import androidx.compose.material.icons.filled.Edit
 import com.hatifpro.companion.data.Repo
 import com.hatifpro.companion.data.Shop
 import kotlinx.coroutines.async
@@ -86,6 +88,7 @@ fun DebtsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
     var saved by remember { mutableStateOf<SavedPayment?>(null) }
     var stmtFor by remember { mutableStateOf<Balance?>(null) }
     var q by rememberSaveable { mutableStateOf("") }
+    var infoFor by remember { mutableStateOf<Balance?>(null) }
 
     stmtFor?.let { who ->
         StatementScreen(repo, shop, who, onAuthLost) { changed ->
@@ -164,11 +167,18 @@ fun DebtsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
                             onWa = if (isCustomer) { { openWhatsApp(ctx, b.phone, debtMessage(b, shop)) } } else null,
                             onPay = if (isCustomer) { { payFor = b } } else null,
                             onStatement = if (isCustomer) { { stmtFor = b } } else null,
+                            onOpen = if (isCustomer) { { infoFor = b } } else null,
                         )
                     }
                 }
             }
         }
+    }
+
+    infoFor?.let { b ->
+        CustomerInfoDialog(repo, b, shop.currency, onAuthLost,
+            onPay = { infoFor = null; payFor = b }, onStatement = { infoFor = null; stmtFor = b },
+            onChanged = { l.reload() }, onDismiss = { infoFor = null })
     }
 
     if (addNew) NewCustomerDialog(repo, onAuthLost, onDismiss = { addNew = false }) { addNew = false }
@@ -218,9 +228,9 @@ internal fun PaymentReceiptDialog(shop: Shop, s: SavedPayment, onClose: () -> Un
 @Composable
 private fun DebtRow(
     b: Balance, cur: String, onCall: () -> Unit, onWa: (() -> Unit)?, onPay: (() -> Unit)?,
-    onStatement: (() -> Unit)? = null,
+    onStatement: (() -> Unit)? = null, onOpen: (() -> Unit)? = null,
 ) {
-    Card {
+    Card(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier) {
         Column {
             // Big debts in red, smaller ones in orange (10 000 and more counts as big).
             val (fg, bg) = when {
@@ -442,4 +452,56 @@ internal fun receiptMessage(s: SavedPayment, shop: Shop): String {
     val cur = shop.currency
     val line = if (s.amount >= 0) "استلمنا منكم ${money(s.amount, cur)}" else "أُضيف إلى حسابكم ${money(-s.amount, cur)}"
     return "السلام عليكم ${s.who.name}،\n$line\nرصيدكم الحالي: ${money(s.newBalance, cur)}\nشكراً لكم.\n${shop.name} — ${shop.phone}"
+}
+
+/** Customer details from the debts list, with «تعديل» for everyone but the technician (as for products). */
+@Composable
+private fun CustomerInfoDialog(
+    repo: Repo, b: Balance, cur: String, onAuthLost: () -> Unit,
+    onPay: () -> Unit, onStatement: () -> Unit, onChanged: () -> Unit, onDismiss: () -> Unit,
+) {
+    var editing by remember { mutableStateOf<CustomerInfo?>(null) }
+    val l = rememberLoad(b.id, onAuthLost = onAuthLost) { repo.customerInfo(b.id) to repo.role() }
+    val loaded = (l.state as? Load.Ok)?.value
+    val info = loaded?.first
+    val role = loaded?.second ?: repo.cachedRole()
+    val canEdit = role != null && role != "technician"
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(bidi(info?.name ?: b.name)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                KV(tr("الرصيد"), money(b.balance, cur))
+                val st = l.state
+                when {
+                    info != null -> {
+                        KV(tr("الهاتف"), info.phone, ltr = true)
+                        KV(tr("العنوان"), info.address)
+                        if (role == "admin") KV(tr("سقف الدين"), if (info.creditLimit > 0) money(info.creditLimit, cur) else tr("بلا سقف"))
+                        KV(tr("ملاحظات"), info.notes)
+                    }
+                    st is Load.Err -> Text(errorText(st.error), color = HP.Danger, fontSize = 13.sp)
+                    st is Load.Loading -> CircularProgressIndicator(Modifier.padding(8.dp))
+                    else -> {}
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onStatement, modifier = Modifier.weight(1f)) { Text(tr("كشف الحساب"), maxLines = 1) }
+                    OutlinedButton(onClick = onPay, modifier = Modifier.weight(1f)) { Text(tr("تسلّم دفعة"), maxLines = 1) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(tr("إغلاق")) } },
+        dismissButton = if (canEdit && info != null) { {
+            TextButton(onClick = { editing = info }) {
+                Icon(Icons.Filled.Edit, null); Spacer(Modifier.width(4.dp)); Text(tr("تعديل"))
+            }
+        } } else null,
+    )
+    editing?.let { c ->
+        NewCustomerDialog(repo, onAuthLost, edit = c, onDismiss = { editing = null }) {
+            editing = null
+            l.reload()
+            onChanged()
+        }
+    }
 }
