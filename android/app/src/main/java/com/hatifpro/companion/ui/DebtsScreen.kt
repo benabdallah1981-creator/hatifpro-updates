@@ -118,7 +118,9 @@ fun DebtsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
         LoadView(l) { all ->
             val needle = q.trim().lowercase()
             val needleDigits = needle.filter { it.isDigit() }
-            val list = if (needle.isEmpty()) all else all.filter { b ->
+            // Repair-only customers with nothing owed stay out of the list; a search still finds them.
+            val visible = all.filter { !it.repairOnly }
+            val list = if (needle.isEmpty()) visible else all.filter { b ->
                 b.name.lowercase().contains(needle) ||
                     (needleDigits.isNotEmpty() && b.phone.filter { it.isDigit() }.contains(needleDigits))
             }
@@ -145,7 +147,7 @@ fun DebtsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
                         Card {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(
-                                    if (needle.isEmpty()) tr("المجموع ({0})", all.size) else tr("المجموع ({0} من {1})", list.size, all.size),
+                                    if (needle.isEmpty()) tr("المجموع ({0})", visible.size) else tr("المجموع ({0} من {1})", list.size, visible.size),
                                     fontWeight = FontWeight.Bold,
                                 )
                                 Text(
@@ -243,6 +245,7 @@ private fun DebtRow(
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(bidi(b.name), fontWeight = FontWeight.SemiBold)
+                    if (b.repairOnly) Text(tr("زبون صيانة"), color = HP.Muted, fontSize = 11.sp)
                     if (b.phone.isNotBlank()) Text("⁦${b.phone}⁩", color = HP.Muted, fontSize = 12.sp)
                     Text(money(b.balance, cur), color = fg, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 }

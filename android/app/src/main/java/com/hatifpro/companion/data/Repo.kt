@@ -98,7 +98,8 @@ data class CustomerInfo(
     val id: String, val name: String, val phone: String, val address: String, val notes: String, val creditLimit: Double,
 )
 
-data class Balance(val id: String, val name: String, val phone: String, val balance: Double)
+/** repairOnly: a customer with only repairs and nothing owed (hidden from the debts list unless searched). */
+data class Balance(val id: String, val name: String, val phone: String, val balance: Double, val repairOnly: Boolean = false)
 
 data class DaySales(val day: LocalDate, val total: Double)
 
@@ -173,7 +174,9 @@ class Repo(val sb: Supabase) {
         val (view, table) = balanceTables(kind)
         val bal = sb.cached(view, balanceQuery(kind)) ?: return null
         val people = sb.cached(table, "select=*") ?: return null
-        return toBalances(kind, bal, people)
+        val kinds = if (kind == "supplier") null else
+            sb.cached("repairs", REPAIR_CUST_Q)?.let { rep -> sb.cached("sales", SALE_CUST_Q)?.let { idsOf(rep) to idsOf(it) } }
+        return toBalances(kind, bal, people, kinds)
     }
     fun cachedDashboard(): Dashboard? = Cache.peekText("dashboard|${sb.baseUrl}|${sb.userId}")?.let { runCatching { dashboardFromJson(JSONObject(it)) }.getOrNull() }
 
@@ -769,6 +772,24 @@ class Repo(val sb: Supabase) {
             "deliver_repair",
             JSONObject().put("p_repair", id).put("p_final", finalCost).put("p_paid", paid).put("p_method", method)
         )
+        // As the desktop after a delivery; the delivery itself is already saved, so a failure here is ignored.
+        runCatching {
+            sb.single("repairs", "select=customer_id&id=eq.${Supabase.enc(id)}")?.sn("customer_id")?.let { autoArchiveCustomer(it) }
+        }
+    }
+
+    /**
+     * Desktop App.autoArchiveCustomer: hides a repair customer once nothing is owed either way,
+     * no device of theirs is still in the shop, and they never bought anything.
+     * Taking in a new device shows them again (addRepair).
+     */
+    private suspend fun autoArchiveCustomer(id: String) = coroutineScope {
+        val e = Supabase.enc(id)
+        val bal = async { sb.select("customer_balances", "select=*&id=eq.$e", 1).firstOrNull()?.d("balance") ?: 0.0 }
+        val open = async { sb.select("repairs", "select=id&customer_id=eq.$e&status=not.in.(delivered,cancelled)", 1) }
+        val sales = async { sb.select("sales", "select=id&customer_id=eq.$e", 1) }
+        if (Math.abs(bal.await()) <= 0.009 && open.await().isEmpty() && sales.await().isEmpty())
+            sb.update("customers", id, JSONObject().put("archived", true))
     }
 
     /** kind: "customer" | "supplier"; positive balance = they owe / we owe. */
@@ -776,8 +797,20 @@ class Repo(val sb: Supabase) {
         val (view, table) = balanceTables(kind)
         val bal = async { sb.selectCached(view, balanceQuery(kind)) }
         val people = async { sb.selectCached(table, "select=*") }
-        toBalances(kind, bal.await(), people.await())
+        // Who came for repairs and who bought: only the customer ids. Without them nobody is hidden.
+        val kinds = if (kind == "supplier") null else async {
+            runCatching {
+                coroutineScope {
+                    val rep = async { sb.selectCached("repairs", REPAIR_CUST_Q) }
+                    val sal = async { sb.selectCached("sales", SALE_CUST_Q) }
+                    idsOf(rep.await()) to idsOf(sal.await())
+                }
+            }.getOrNull()
+        }
+        toBalances(kind, bal.await(), people.await(), kinds?.await())
     }
+
+    private fun idsOf(rows: List<JSONObject>): Set<String> = rows.mapNotNull { it.sn("customer_id") }.toSet()
 
     private fun balanceTables(kind: String) =
         if (kind == "supplier") "supplier_balances" to "suppliers" else "customer_balances" to "customers"
@@ -785,12 +818,19 @@ class Repo(val sb: Supabase) {
     /** Customers: every balance (all customers are listed). Suppliers: only those we owe. */
     private fun balanceQuery(kind: String) = if (kind == "supplier") "select=*&balance=gt.0" else "select=*"
 
-    private fun toBalances(kind: String, bal: List<JSONObject>, people: List<JSONObject>): List<Balance> {
+    private fun toBalances(
+        kind: String, bal: List<JSONObject>, people: List<JSONObject>, kinds: Pair<Set<String>, Set<String>>? = null,
+    ): List<Balance> {
         if (kind != "supplier") {
             // Every customer that is not archived, even with nothing owed; biggest debts first.
             val b = bal.associate { it.s("id") to it.d("balance") }
             return people.filter { !it.optBoolean("archived", false) }
-                .map { Balance(it.s("id"), it.s("name").ifBlank { "—" }, it.s("phone"), b[it.s("id")] ?: 0.0) }
+                .map {
+                    val id = it.s("id")
+                    val v = b[id] ?: 0.0
+                    val repairOnly = kinds != null && Math.abs(v) <= 0.009 && id in kinds.first && id !in kinds.second
+                    Balance(id, it.s("name").ifBlank { "—" }, it.s("phone"), v, repairOnly)
+                }
                 .sortedWith(compareByDescending<Balance> { it.balance }.thenBy { it.name.lowercase() })
         }
         val p = people.associateBy { it.s("id") }
@@ -801,6 +841,8 @@ class Repo(val sb: Supabase) {
     }
 
     companion object {
+        private const val REPAIR_CUST_Q = "select=customer_id&customer_id=not.is.null"
+        private const val SALE_CUST_Q = "select=customer_id&customer_id=not.is.null"
         fun normalizeIso(s: String): String = com.hatifpro.companion.data.normalizeIso(s)
     }
 }
