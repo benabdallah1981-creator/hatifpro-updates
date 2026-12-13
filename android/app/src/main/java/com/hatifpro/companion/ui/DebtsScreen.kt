@@ -448,13 +448,21 @@ internal fun CustomerPicker(
 }
 
 /** Desktop default template "waTpl_debt". */
+/** Says plainly who owes whom: "رصيدكم" alone could read as money the shop owes the customer. */
+internal fun owedLine(balance: Double, shop: Shop): String = when {
+    balance > 0.009 -> "المبلغ المتبقي عليكم لصالح ${shop.name} هو: ${money(balance, shop.currency)}"
+    balance < -0.009 -> "لكم مبلغ لدى ${shop.name}: ${money(-balance, shop.currency)}"
+    else -> "حسابكم لدى ${shop.name} مسدَّد بالكامل، لا يوجد أي مبلغ متبقٍّ عليكم."
+}
+
 private fun debtMessage(b: Balance, shop: Shop) =
-    "السلام عليكم ${b.name}،\nنذكّركم بأن رصيدكم لدى ${shop.name} هو: ${money(b.balance, shop.currency)}\nشكراً لكم.\n${shop.phone}"
+    "السلام عليكم ${b.name}،\n" + (if (b.balance > 0.009) "نذكّركم بأن " else "") + owedLine(b.balance, shop) +
+        "\nشكراً لكم.\n${shop.phone}"
 
 internal fun receiptMessage(s: SavedPayment, shop: Shop): String {
     val cur = shop.currency
     val line = if (s.amount >= 0) "استلمنا منكم ${money(s.amount, cur)}" else "أُضيف إلى حسابكم ${money(-s.amount, cur)}"
-    return "السلام عليكم ${s.who.name}،\n$line\nرصيدكم الحالي: ${money(s.newBalance, cur)}\nشكراً لكم.\n${shop.name} — ${shop.phone}"
+    return "السلام عليكم ${s.who.name}،\n$line\n" + owedLine(s.newBalance, shop) + "\nشكراً لكم.\n${shop.phone}"
 }
 
 /** Customer details from the debts list, with «تعديل» for everyone but the technician (as for products). */
