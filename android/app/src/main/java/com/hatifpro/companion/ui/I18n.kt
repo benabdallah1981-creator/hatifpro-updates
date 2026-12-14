@@ -629,4 +629,6 @@ private val TR: Map<String, Array<String>> = mapOf(
     "تم حفظ التعديل ✅" to arrayOf("Modification enregistrée ✅", "Changes saved ✅"),
     "حفظ رغم ذلك" to arrayOf("Enregistrer quand même", "Save anyway"),
     "زبون صيانة" to arrayOf("Client réparation", "Repair customer"),
+    "أمس" to arrayOf("Hier", "Yesterday"),
+    "فترة محددة" to arrayOf("Période", "Date range"),
 )

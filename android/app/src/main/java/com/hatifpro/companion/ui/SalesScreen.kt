@@ -39,6 +39,10 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DateRangePicker
+import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -99,8 +103,46 @@ fun salePerms(role: String?, shop: Shop): SalePerms {
 }
 
 private val SALE_PERIODS get() = listOf(
-    "today" to tr("اليوم"), "week" to tr("7 أيام"), "month" to tr("هذا الشهر"), "3m" to tr("3 أشهر"),
+    "today" to tr("اليوم"), "yesterday" to tr("أمس"), "week" to tr("7 أيام"), "month" to tr("هذا الشهر"), "3m" to tr("3 أشهر"),
 )
+
+private fun shortDay(epochDay: Long): String =
+    LocalDate.ofEpochDay(epochDay).format(java.time.format.DateTimeFormatter.ofPattern("dd/MM", java.util.Locale.US))
+
+/** From/to dates in one calendar; future days cannot be chosen. Both days count in full. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RangeDialog(from: Long?, to: Long?, onDismiss: () -> Unit, onPick: (Long, Long) -> Unit) {
+    val todayMs = (LocalDate.now().toEpochDay() + 1) * 86_400_000L
+    val state = rememberDateRangePickerState(
+        initialSelectedStartDateMillis = from?.let { it * 86_400_000L },
+        initialSelectedEndDateMillis = to?.let { it * 86_400_000L },
+        selectableDates = object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis < todayMs
+        },
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                enabled = state.selectedStartDateMillis != null,
+                onClick = {
+                    state.selectedStartDateMillis?.let { ms ->
+                        val a = Math.floorDiv(ms, 86_400_000L)
+                        val b = state.selectedEndDateMillis?.let { Math.floorDiv(it, 86_400_000L) } ?: a
+                        onPick(minOf(a, b), maxOf(a, b))
+                    }
+                },
+            ) { Text(tr("اختيار")) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("إلغاء")) } },
+    ) {
+        DateRangePicker(
+            state = state, modifier = Modifier.weight(1f),
+            title = { Text(tr("فترة محددة"), Modifier.padding(start = 24.dp, end = 12.dp, top = 16.dp)) },
+        )
+    }
+}
 
 /** Paid / partly paid / on credit, with its colours. */
 @Composable
@@ -119,13 +161,24 @@ private fun SaleStatus(s: SaleRow) {
 fun SalesHistoryScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit, onClose: (changed: Boolean) -> Unit) {
     val cur = shop.currency
     var period by rememberSaveable { mutableStateOf("today") }
+    // Chosen range (epoch days, both included) for «فترة محددة».
+    var customFrom by rememberSaveable { mutableStateOf<Long?>(null) }
+    var customTo by rememberSaveable { mutableStateOf<Long?>(null) }
+    var pickRange by remember { mutableStateOf(false) }
     var q by rememberSaveable { mutableStateOf("") }
     var open by remember { mutableStateOf<String?>(null) }
     var changed by remember { mutableStateOf(false) }
     BackHandler { onClose(changed) }
+    if (pickRange) RangeDialog(customFrom, customTo, onDismiss = { pickRange = false }) { a, b ->
+        customFrom = a; customTo = b; period = "custom"; pickRange = false
+    }
 
-    val l = rememberLoad(period, onAuthLost = onAuthLost) {
+    val l = rememberLoad(period, customFrom, customTo, onAuthLost = onAuthLost) {
         val today = LocalDate.now()
+        val cf = customFrom; val ct = customTo
+        if (period == "custom" && cf != null && ct != null)
+            return@rememberLoad repo.salesBetween(LocalDate.ofEpochDay(cf), LocalDate.ofEpochDay(ct).plusDays(1))
+        if (period == "yesterday") return@rememberLoad repo.salesBetween(today.minusDays(1), today)
         val from = when (period) {
             "week" -> today.minusDays(6)
             "month" -> today.withDayOfMonth(1)
@@ -151,6 +204,16 @@ fun SalesHistoryScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit, onClose: 
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             SALE_PERIODS.forEach { (k, t) -> FilterChip(selected = period == k, onClick = { period = k }, label = { Text(t) }) }
+            val cf = customFrom; val ct = customTo
+            FilterChip(
+                selected = period == "custom", onClick = { pickRange = true },
+                label = {
+                    Text(
+                        if (cf != null && ct != null) "📅 " + ltr(shortDay(cf) + " – " + shortDay(ct))
+                        else "📅 " + tr("فترة محددة")
+                    )
+                },
+            )
         }
         OutlinedTextField(
             q, { q = it }, singleLine = true, textStyle = freeText,
