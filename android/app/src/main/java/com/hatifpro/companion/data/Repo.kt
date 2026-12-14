@@ -90,6 +90,8 @@ data class Repair(
     val technician: String, val notes: String, val status: String,
     val estimatedCost: Double, val finalCost: Double, val warrantyDays: Int,
     val createdAt: String, val readyAt: String?, val deliveredAt: String?,
+    /** Desktop 1.16.5: the device could not be repaired (status now, or kept after delivery). */
+    val unrepaired: Boolean = false,
 )
 
 data class RepairPart(val name: String, val qty: Double, val unitPrice: Double)
@@ -119,7 +121,7 @@ data class Dashboard(
 
 data class ProfitLine(val label: String, val amount: Double)
 
-val REPAIR_STATUSES = listOf("received", "diagnosing", "waiting_parts", "in_repair", "ready", "delivered", "cancelled")
+val REPAIR_STATUSES = listOf("received", "diagnosing", "waiting_parts", "in_repair", "ready", "unrepairable", "delivered", "cancelled")
 
 private fun JSONObject.s(k: String): String = if (isNull(k)) "" else optString(k, "")
 private fun JSONObject.sn(k: String): String? = if (isNull(k)) null else optString(k).takeIf { it.isNotBlank() }
@@ -149,6 +151,7 @@ private fun JSONObject.toRepair() = Repair(
     passcode = s("passcode"), technician = s("technician"), notes = s("notes"), status = s("status"),
     estimatedCost = d("estimated_cost"), finalCost = d("final_cost"), warrantyDays = optInt("warranty_days", 0),
     createdAt = s("created_at"), readyAt = sn("ready_at"), deliveredAt = sn("delivered_at"),
+    unrepaired = s("status") == "unrepairable" || optBoolean("unrepaired", false),
 )
 
 /** Domain queries; mirrors what the desktop app reads/writes so both stay consistent. */
@@ -695,6 +698,7 @@ class Repo(val sb: Supabase) {
     private fun repairsQuery(filter: String) = "select=*&order=created_at.desc" + when (filter) {
         "open" -> "&status=not.in.(delivered,cancelled)"
         "ready" -> "&status=eq.ready"
+        "unrep" -> "&status=eq.unrepairable"
         else -> ""
     }
     private fun repairsMax(filter: String) = if (filter == "all") 500 else Int.MAX_VALUE
@@ -762,7 +766,14 @@ class Repo(val sb: Supabase) {
     suspend fun setRepairStatus(r: Repair, status: String): String? {
         val p = JSONObject().put("status", status)
         if (status == "ready" && r.readyAt == null) p.put("ready_at", DateTimeFormatter.ISO_INSTANT.format(Instant.now()))
-        val n = sb.updateIf("repairs", r.id, "status=eq.${Supabase.enc(r.status)}", p)
+        val n = try {
+            sb.updateIf("repairs", r.id, "status=eq.${Supabase.enc(r.status)}", p)
+        } catch (e: ApiException) {
+            // A desktop older than 1.16.5 does not know «لا يمكن إصلاحه» (status check of the table).
+            if (status == "unrepairable" && e.message.orEmpty().let { it.contains("status_check") || it.contains("check constraint") })
+                throw ApiException(0, "NEEDS_DESKTOP_UPDATE")
+            throw e
+        }
         if (n > 0) return null
         return sb.single("repairs", "select=*&id=eq.${Supabase.enc(r.id)}")?.s("status") ?: ""
     }

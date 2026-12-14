@@ -115,6 +115,7 @@ val STATUS_LABEL get() = mapOf(
     "waiting_parts" to tr("بانتظار قطعة"),
     "in_repair" to tr("قيد الإصلاح"),
     "ready" to tr("جاهز"),
+    "unrepairable" to tr("لا يمكن إصلاحه"),
     "delivered" to tr("مُسلَّم"),
     "cancelled" to tr("ملغى"),
 )
@@ -123,6 +124,7 @@ fun statusColors(s: String): Pair<Color, Color> = when (s) {
     "ready" -> HP.Success50 to HP.Success
     "delivered" -> HP.Bg to HP.Muted
     "cancelled" -> HP.Danger50 to HP.Danger
+    "unrepairable" -> HP.Danger50 to HP.Danger
     "waiting_parts" -> HP.Warning50 to HP.Warning
     else -> HP.Primary50 to HP.Primary
 }

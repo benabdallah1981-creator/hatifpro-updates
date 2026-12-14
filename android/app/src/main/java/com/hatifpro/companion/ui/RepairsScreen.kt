@@ -112,6 +112,7 @@ fun RepairsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
                 listOf(
                     Triple("open", tr("غير المسلّمة"), HP.Primary to HP.Primary50),
                     Triple("ready", tr("جاهزة"), HP.Success to HP.Success50),
+                    Triple("unrep", tr("لا يُصلَح"), HP.Danger to HP.Danger50),
                     Triple("all", tr("الكل"), HP.Muted to HP.Bg),
                 ),
                 selected = filter, onSelect = { filter = it },
@@ -173,11 +174,12 @@ private fun RepairRow(r: Repair, c: Customer?, cur: String, onClick: () -> Unit)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("#${r.number}  ${bidi(r.device)}", fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
                 Pill(STATUS_LABEL[r.status] ?: r.status, bg, fg)
+                if (r.status == "delivered" && r.unrepaired) { Spacer(Modifier.width(4.dp)); Pill(tr("لم يُصلَح"), HP.Danger50, HP.Danger) }
             }
             Text(bidi(r.issue), color = HP.Muted, fontSize = 13.sp, maxLines = 2)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(c?.name?.let { bidi(it) } ?: "—", fontSize = 13.sp)
-                val cost = if (r.status == "delivered") r.finalCost else r.estimatedCost
+                val cost = if (r.status == "delivered" || r.unrepaired) r.finalCost else r.estimatedCost
                 if (cost > 0) Text(money(cost, cur), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
         }
@@ -217,7 +219,8 @@ private fun RepairDetail(
         LoadView(l) { data ->
             val r = data.r
             val c = r.customerId?.let { customers[it] }
-            val amount = maxOf(r.estimatedCost, data.parts)
+            // Desktop: an unrepairable device is handed back for 0 unless a fee is typed.
+            val amount = if (r.status == "unrepairable") 0.0 else maxOf(r.estimatedCost, data.parts)
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -227,7 +230,10 @@ private fun RepairDetail(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(tr("وصل رقم #{0}", r.number), fontWeight = FontWeight.Bold, fontSize = 17.sp)
                             val (bg, fg) = statusColors(r.status)
-                            Pill(STATUS_LABEL[r.status] ?: r.status, bg, fg)
+                            Row {
+                                Pill(STATUS_LABEL[r.status] ?: r.status, bg, fg)
+                                if (r.status == "delivered" && r.unrepaired) { Spacer(Modifier.width(4.dp)); Pill(tr("لم يُصلَح"), HP.Danger50, HP.Danger) }
+                            }
                         }
                         Spacer(Modifier.height(8.dp))
                         KV(tr("الجهاز"), r.device)
@@ -260,9 +266,9 @@ private fun RepairDetail(
                                 Icon(Icons.Filled.Call, null); Spacer(Modifier.width(6.dp)); Text(tr("اتصال"))
                             }
                             Button(
-                                onClick = { openWhatsApp(ctx, c.phone, readyMessage(r, c, shop)) },
+                                onClick = { openWhatsApp(ctx, c.phone, if (r.unrepaired) unrepMessage(r, c, shop) else readyMessage(r, c, shop)) },
                                 colors = ButtonDefaults.buttonColors(containerColor = HP.Success),
-                            ) { Text(tr("واتساب: الجهاز جاهز")) }
+                            ) { Text(if (r.unrepaired) tr("واتساب: لا يمكن إصلاحه") else tr("واتساب: الجهاز جاهز")) }
                         }
                     }
                 }
@@ -291,6 +297,9 @@ private fun RepairDetail(
                                             toast(ctx, tr("تم: {0}", STATUS_LABEL[st]))
                                             if (st == "ready" && c != null && waPhone(c.phone).isNotEmpty()) {
                                                 openWhatsApp(ctx, c.phone, readyMessage(r, c, shop))
+                                            }
+                                            if (st == "unrepairable" && c != null && waPhone(c.phone).isNotEmpty()) {
+                                                openWhatsApp(ctx, c.phone, unrepMessage(r, c, shop))
                                             }
                                         } catch (e: Exception) {
                                             toast(ctx, errorText(e))
@@ -370,6 +379,10 @@ private fun DeliverDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text(tr("إلغاء")) } },
     )
 }
+
+/** Desktop template "pl_unrep". */
+private fun unrepMessage(r: Repair, c: Customer, shop: Shop): String =
+    "السلام عليكم ${c.name}،\nللأسف جهازك ${r.device} (وصل رقم ${r.number}) لا يمكن إصلاحه.\nتفضل لاستلامه.\n${shop.name} — ${shop.phone}"
 
 /** Desktop default template "waTpl_ready". */
 private fun readyMessage(r: Repair, c: Customer, shop: Shop): String {

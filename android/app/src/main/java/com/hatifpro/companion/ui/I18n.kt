@@ -631,4 +631,8 @@ private val TR: Map<String, Array<String>> = mapOf(
     "زبون صيانة" to arrayOf("Client réparation", "Repair customer"),
     "أمس" to arrayOf("Hier", "Yesterday"),
     "فترة محددة" to arrayOf("Période", "Date range"),
+    "لا يمكن إصلاحه" to arrayOf("Irréparable", "Unrepairable"),
+    "لا يُصلَح" to arrayOf("Irréparables", "Unrepairable"),
+    "لم يُصلَح" to arrayOf("Non réparé", "Not repaired"),
+    "واتساب: لا يمكن إصلاحه" to arrayOf("WhatsApp : irréparable", "WhatsApp: unrepairable"),
 )
