@@ -148,7 +148,7 @@ fun RepairsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
             icon = { Icon(Icons.Filled.Add, null) },
             text = { Text(tr("استلام جهاز")) },
             containerColor = HP.Primary,
-            contentColor = if (UiPrefs.dark) androidx.compose.ui.graphics.Color(0xFF0B1220) else androidx.compose.ui.graphics.Color.White,
+            contentColor = HP.OnPrimary,
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
         )
         }

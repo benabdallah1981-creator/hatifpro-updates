@@ -74,13 +74,13 @@ object StatementPdf {
             return if (rtl) W - M - before - colW[i] else M + before
         }
         val doc = PdfDocument()
-        val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 9.5f; color = 0xFF0F172A.toInt() }
+        val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 9.5f; color = 0xFF0B1F1C.toInt() }
         val bold = TextPaint(text).apply { typeface = Typeface.DEFAULT_BOLD }
-        val muted = TextPaint(text).apply { color = 0xFF475569.toInt(); textSize = 8.5f }
-        val line = Paint().apply { color = 0xFFD5DDE8.toInt(); strokeWidth = 0.6f }
-        val headBg = Paint().apply { color = 0xFFEFF6FF.toInt() }
-        val zebra = Paint().apply { color = 0xFFF8FAFC.toInt() }
-        val pageNum = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF475569.toInt(); textSize = 8.5f; textAlign = Paint.Align.CENTER }
+        val muted = TextPaint(text).apply { color = 0xFF4B5F5A.toInt(); textSize = 8.5f }
+        val line = Paint().apply { color = 0xFFD7E3DC.toInt(); strokeWidth = 0.6f }
+        val headBg = Paint().apply { color = 0xFFECFDF5.toInt() }
+        val zebra = Paint().apply { color = 0xFFF5F8F6.toInt() }
+        val pageNum = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF4B5F5A.toInt(); textSize = 8.5f; textAlign = Paint.Align.CENTER }
 
         var pageNo = 0
         lateinit var page: PdfDocument.Page
@@ -117,7 +117,7 @@ object StatementPdf {
                 y += drawText(shop.name, M, y, W - 2 * M, big, Layout.Alignment.ALIGN_NORMAL)
                 if (shop.phone.isNotBlank()) y += drawText(shop.phone, M, y + 2, W - 2 * M, muted, Layout.Alignment.ALIGN_NORMAL)
                 y += 10
-                val title = TextPaint(bold).apply { textSize = 14f; color = 0xFF2563EB.toInt() }
+                val title = TextPaint(bold).apply { textSize = 14f; color = 0xFF047857.toInt() }
                 y += drawText(tr("كشف الحساب"), M, y, W - 2 * M, title, Layout.Alignment.ALIGN_CENTER)
                 y += 8
                 val info = buildString {
@@ -209,7 +209,7 @@ object StatementPdf {
             y += drawText(tr("الرصيد في نهاية الفترة: \u2066{0} {1}\u2069", amt(v.endBalance), shop.currency), M, y, W - 2 * M, bold, Layout.Alignment.ALIGN_NORMAL)
             y += 6
         }
-        val balPaint = TextPaint(bold).apply { textSize = 13f; color = if (v.balance > 0.009) 0xFFDC2626.toInt() else 0xFF16A34A.toInt() }
+        val balPaint = TextPaint(bold).apply { textSize = 13f; color = if (v.balance > 0.009) 0xFFB91C1C.toInt() else 0xFF15803D.toInt() }
         val balText = when {
             v.balance > 0.009 -> tr("الرصيد: ⁦{0} {1}⁩ (مدين لنا)", amt(v.balance), shop.currency)
             v.balance < -0.009 -> tr("الرصيد: ⁦{0} {1}⁩ (رصيد لصالح الزبون)", amt(-v.balance), shop.currency)

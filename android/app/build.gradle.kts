@@ -17,7 +17,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = (System.getenv("HP_VERSION_CODE") ?: "1").toInt()
-        versionName = System.getenv("HP_VERSION_NAME") ?: "1.0.0"
+        versionName = System.getenv("HP_VERSION_NAME") ?: "2.0.0"
     }
 
     signingConfigs {

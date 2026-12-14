@@ -54,7 +54,8 @@ jobs:
       - name: Version
         run: |
           V="${{ github.event.inputs.version }}"
-          [ -z "$V" ] && V="1.0.${GITHUB_RUN_NUMBER}"
+          # HatifPro 2: 2.0.1 is the first build after 1.0.51 (run 52); versionCode stays the run number.
+          [ -z "$V" ] && V="2.0.$((GITHUB_RUN_NUMBER - 51))"
           echo "HP_VERSION_NAME=$V" >> "$GITHUB_ENV"
           echo "HP_VERSION_CODE=${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
 

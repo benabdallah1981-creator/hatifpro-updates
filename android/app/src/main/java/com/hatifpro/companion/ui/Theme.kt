@@ -23,27 +23,32 @@ import java.util.Locale
 private fun c(light: Long, dark: Long) = Color(if (UiPrefs.dark) dark else light)
 
 object HP {
-    val Bg get() = c(0xFFF1F5F9, 0xFF0B1220)
-    val Surface get() = c(0xFFFFFFFF, 0xFF162032)
-    val Border get() = c(0xFFD5DDE8, 0xFF2C3A50)
-    val Text get() = c(0xFF0F172A, 0xFFE2E8F0)
-    val Muted get() = c(0xFF475569, 0xFF94A3B8)
-    val Primary get() = c(0xFF2563EB, 0xFF60A5FA)
-    val Primary50 get() = c(0xFFEFF6FF, 0xFF172B4D)
-    val Success get() = c(0xFF16A34A, 0xFF4ADE80)
+    // HatifPro 2: emerald green with amber, on a soft green-grey ground (palette «أ»).
+    val Bg get() = c(0xFFF3F6F4, 0xFF0A1412)
+    val Surface get() = c(0xFFFFFFFF, 0xFF13211E)
+    val Border get() = c(0xFFD7E3DC, 0xFF24372F)
+    val Text get() = c(0xFF0B1F1C, 0xFFE2EEEA)
+    val Muted get() = c(0xFF4B5F5A, 0xFF94A9A2)
+    val Primary get() = c(0xFF047857, 0xFF34D399)
+    val Primary50 get() = c(0xFFECFDF5, 0xFF0F2E25)
+    val Success get() = c(0xFF15803D, 0xFF4ADE80)
     val Success50 get() = c(0xFFF0FDF4, 0xFF0F2A1C)
-    val Warning get() = c(0xFFD97706, 0xFFFBBF24)
-    val Warning50 get() = c(0xFFFFFBEB, 0xFF33260A)
-    val Danger get() = c(0xFFDC2626, 0xFFF87171)
-    val Danger50 get() = c(0xFFFEF2F2, 0xFF371616)
-    val Side get() = c(0xFF0F172A, 0xFF050A14)
+    val Warning get() = c(0xFFB45309, 0xFFFBBF24)
+    val Warning50 get() = c(0xFFFEF3C7, 0xFF33260A)
+    val Danger get() = c(0xFFB91C1C, 0xFFF87171)
+    val Danger50 get() = c(0xFFFEE2E2, 0xFF371616)
+    val Side get() = c(0xFF0B3B36, 0xFF06201C)
+    /** Small text on the dark top bar. */
+    val SideSub get() = c(0xFF6EE7B7, 0xFF6EE7B7)
+    /** Text on a filled Primary button. */
+    val OnPrimary get() = c(0xFFFFFFFF, 0xFF06201C)
 }
 
 @Composable
 fun HatifTheme(content: @Composable () -> Unit) {
     val scheme = if (UiPrefs.dark) darkColorScheme(
         primary = HP.Primary,
-        onPrimary = Color(0xFF0B1220),
+        onPrimary = HP.OnPrimary,
         primaryContainer = HP.Primary50,
         onPrimaryContainer = HP.Primary,
         secondaryContainer = HP.Primary50,
@@ -58,8 +63,8 @@ fun HatifTheme(content: @Composable () -> Unit) {
         surfaceContainerLowest = HP.Bg,
         surfaceContainerLow = HP.Surface,
         surfaceContainer = HP.Surface,
-        surfaceContainerHigh = Color(0xFF1C2940),
-        surfaceContainerHighest = Color(0xFF22314A),
+        surfaceContainerHigh = Color(0xFF1A2B27),
+        surfaceContainerHighest = Color(0xFF213530),
         outline = HP.Border,
         outlineVariant = HP.Border,
         error = HP.Danger,

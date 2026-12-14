@@ -227,7 +227,7 @@ fun AmountField(value: String, onChange: (String) -> Unit, label: String, curren
 @Composable
 fun ActionButton(text: String, color: Color, enabled: Boolean = true, busy: Boolean = false, onClick: () -> Unit) {
     // Dark mode uses light accents, so the label is dark there.
-    val onColor = if (UiPrefs.dark) Color(0xFF0B1220) else Color.White
+    val onColor = HP.OnPrimary
     Button(
         onClick = onClick, enabled = enabled && !busy,
         colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = onColor),

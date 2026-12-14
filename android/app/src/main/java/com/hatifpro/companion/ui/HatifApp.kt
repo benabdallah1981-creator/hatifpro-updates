@@ -286,7 +286,7 @@ private fun MainScreen(repo: Repo, lock: AppLock, onAuthLost: () -> Unit, onSign
                 title = {
                     Column {
                         Text(s.name, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Color.White, maxLines = 1)
-                        Text(TABS[tab].title, fontSize = 12.sp, color = Color(0xFF93C5FD), fontWeight = FontWeight.SemiBold)
+                        Text(TABS[tab].title, fontSize = 12.sp, color = HP.SideSub, fontWeight = FontWeight.SemiBold)
                     }
                 },
                 actions = {
