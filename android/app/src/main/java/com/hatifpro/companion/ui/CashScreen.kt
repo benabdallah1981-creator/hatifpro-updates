@@ -114,8 +114,11 @@ fun CashScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit, onClose: () -> Un
     var openSale by remember { mutableStateOf<String?>(null) }
     var filter by rememberSaveable { mutableStateOf("all") }
 
-    SubPageBar(tr("الصندوق"), onBack = onClose)
     Column(Modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
+            IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("رجوع")) }
+            Text(tr("الصندوق"), fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+        }
         LoadView(l) { data ->
             val book = remember(data) { cashBook(data.counts, data.moves, zone) }
             val today = LocalDate.now(zone)

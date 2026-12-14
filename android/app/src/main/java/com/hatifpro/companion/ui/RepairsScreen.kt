@@ -211,8 +211,11 @@ private fun RepairDetail(
         }
     }
 
-    SubPageBar(tr("تفاصيل الصيانة"), onBack = { onClose(changed) })
     Column(Modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
+            IconButton(onClick = { onClose(changed) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("رجوع")) }
+            Text(tr("تفاصيل الصيانة"), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        }
         LoadView(l) { data ->
             val r = data.r
             val c = r.customerId?.let { customers[it] }

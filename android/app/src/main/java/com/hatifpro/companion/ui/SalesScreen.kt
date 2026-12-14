@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -195,9 +194,11 @@ fun SalesHistoryScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit, onClose: 
     val linesL = rememberLoad(ids, onAuthLost = onAuthLost) { if (ids == null) emptyMap() else repo.linesOf(ids) }
     val allLines = (linesL.state as? Load.Ok)?.value.orEmpty()
 
-    SubPageBar(tr("سجل المبيعات"), onBack = { onClose(changed) })
     Column(Modifier.fillMaxSize()) {
-        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
+            IconButton(onClick = { onClose(changed) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("رجوع")) }
+            Text(tr("سجل المبيعات"), fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+        }
         Row(
             Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

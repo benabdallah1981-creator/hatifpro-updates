@@ -167,12 +167,14 @@ fun WorkersScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit, onClose: () ->
     var sharing by remember { mutableStateOf<Worker?>(null) }
     var history by remember { mutableStateOf<Worker?>(null) }
 
-    SubPageBar(tr("العمال"), onBack = onClose, actions = {
-        IconButton(onClick = { adding = true }) {
-            Icon(Icons.Filled.PersonAdd, tr("عامل جديد"), tint = androidx.compose.ui.graphics.Color.White)
-        }
-    })
     Column(Modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
+            IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("رجوع")) }
+            Text(tr("العمال"), fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = { adding = true }) {
+                Icon(Icons.Filled.PersonAdd, null); Spacer(Modifier.width(4.dp)); Text(tr("عامل جديد"))
+            }
+        }
         LoadView(l) { data ->
             val td = today()
             val shares = remember(data) { workerShares(data.workers, data.repairs, data.parts, data.pays) }

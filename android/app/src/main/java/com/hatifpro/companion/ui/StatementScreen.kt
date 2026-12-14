@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -98,11 +97,17 @@ fun StatementScreen(repo: Repo, shop: Shop, who: Balance, onAuthLost: () -> Unit
     val dateFmt = remember { DateTimeFormatter.ofPattern("dd/MM/yyyy") }
     fun dateOf(iso: String): String = repo.dayOf(iso)?.format(dateFmt) ?: iso.take(10)
 
-    SubPageBar(tr("كشف الحساب"), subtitle = bidi(who.name), onBack = { onClose(changed) }, actions = if (who.phone.isNotBlank()) { {
-        IconButton(onClick = { dial(ctx, who.phone) }) { Icon(Icons.Filled.Call, tr("اتصال"), tint = androidx.compose.ui.graphics.Color.White) }
-    } } else null)
     Column(Modifier.fillMaxSize()) {
-        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
+            IconButton(onClick = { onClose(changed) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("رجوع")) }
+            Column(Modifier.weight(1f)) {
+                Text(tr("كشف الحساب"), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(bidi(who.name), color = HP.Muted, fontSize = 13.sp)
+            }
+            if (who.phone.isNotBlank()) IconButton(onClick = { dial(ctx, who.phone) }) {
+                Icon(Icons.Filled.Call, tr("اتصال"), tint = HP.Primary)
+            }
+        }
         Row(
             Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

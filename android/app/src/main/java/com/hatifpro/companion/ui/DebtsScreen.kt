@@ -3,9 +3,6 @@ package com.hatifpro.companion.ui
 import com.hatifpro.companion.data.waPhone
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -131,7 +128,7 @@ fun DebtsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
                 LazyColumn(
                     Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (kind == "customer") item {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -170,6 +167,8 @@ fun DebtsScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit) {
                             b, shop.currency,
                             onCall = { dial(ctx, b.phone) },
                             onWa = if (isCustomer) { { openWhatsApp(ctx, b.phone, debtMessage(b, shop)) } } else null,
+                            onPay = if (isCustomer) { { payFor = b } } else null,
+                            onStatement = if (isCustomer) { { stmtFor = b } } else null,
                             onOpen = if (isCustomer) { { infoFor = b } } else null,
                         )
                     }
@@ -228,50 +227,53 @@ internal fun PaymentReceiptDialog(shop: Shop, s: SavedPayment, onClose: () -> Un
     )
 }
 
-/**
- * One customer or supplier on a single compact line: letter, name and phone, amount in its
- * colour, call and WhatsApp. Statement and payment are in the details opened by a tap.
- */
 @Composable
-internal fun DebtRow(
-    b: Balance, cur: String, onCall: () -> Unit, onWa: (() -> Unit)?, onOpen: (() -> Unit)? = null,
+private fun DebtRow(
+    b: Balance, cur: String, onCall: () -> Unit, onWa: (() -> Unit)?, onPay: (() -> Unit)?,
+    onStatement: (() -> Unit)? = null, onOpen: (() -> Unit)? = null,
 ) {
-    // Big debts in red, smaller ones in orange (10 000 and more counts as big).
-    val (fg, bg) = when {
-        b.balance >= 10_000 -> HP.Danger to HP.Danger50
-        b.balance > 0.009 -> HP.Warning to HP.Warning50
-        else -> HP.Success to HP.Success50 // nothing owed (or credit in the customer's favour)
-    }
-    val shape = RoundedCornerShape(12.dp)
-    Row(
-        Modifier.fillMaxWidth().clip(shape).background(HP.Surface).border(1.dp, HP.Border, shape)
-            .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
-            .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Avatar(b.name, fg, bg, size = 38)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(bidi(b.name), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val sub = listOfNotNull(
-                b.phone.takeIf { it.isNotBlank() }?.let { "\u2066$it\u2069" },
-                if (b.repairOnly) tr("زبون صيانة") else null,
-            ).joinToString("  ·  ")
-            if (sub.isNotEmpty()) Text(sub, color = HP.Muted, fontSize = 12.sp, maxLines = 1)
+    Card(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier) {
+        Column {
+            // Big debts in red, smaller ones in orange (10 000 and more counts as big).
+            val (fg, bg) = when {
+                b.balance >= 10_000 -> HP.Danger to HP.Danger50
+                b.balance > 0.009 -> HP.Warning to HP.Warning50
+                else -> HP.Success to HP.Success50 // nothing owed (or credit in the customer's favour)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Avatar(b.name, fg, bg)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(bidi(b.name), fontWeight = FontWeight.SemiBold)
+                    if (b.repairOnly) Text(tr("زبون صيانة"), color = HP.Muted, fontSize = 11.sp)
+                    if (b.phone.isNotBlank()) Text("⁦${b.phone}⁩", color = HP.Muted, fontSize = 12.sp)
+                    Text(money(b.balance, cur), color = fg, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                }
+                if (b.phone.isNotBlank()) {
+                    IconButton(onClick = onCall) { Icon(Icons.Filled.Call, tr("اتصال"), tint = HP.Primary) }
+                    if (onWa != null) IconButton(onClick = onWa) {
+                        Icon(Icons.AutoMirrored.Filled.Chat, tr("واتساب"), tint = HP.Success)
+                    }
+                }
+            }
+            if (onPay != null || onStatement != null) Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (onStatement != null) OutlinedButton(onClick = onStatement, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.AutoMirrored.Filled.ReceiptLong, null); Spacer(Modifier.width(6.dp)); Text(tr("كشف الحساب"))
+                }
+                if (onPay != null) Button(
+                    onClick = onPay, modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = HP.Success),
+                ) {
+                    Icon(Icons.Filled.Payments, null); Spacer(Modifier.width(6.dp)); Text(tr("تسلّم دفعة"))
+                }
+            }
         }
-        Spacer(Modifier.width(6.dp))
-        Text(money(b.balance, cur), color = fg, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1)
-        if (b.phone.isNotBlank()) {
-            IconButton(onClick = onCall, modifier = Modifier.size(40.dp)) {
-                Icon(Icons.Filled.Call, tr("اتصال"), tint = HP.Primary, modifier = Modifier.size(20.dp))
-            }
-            if (onWa != null) IconButton(onClick = onWa, modifier = Modifier.size(40.dp)) {
-                Icon(Icons.AutoMirrored.Filled.Chat, tr("واتساب"), tint = HP.Success, modifier = Modifier.size(20.dp))
-            }
-        } else Spacer(Modifier.width(8.dp))
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PaymentDialog(
     shop: Shop, who: Balance, repo: Repo,

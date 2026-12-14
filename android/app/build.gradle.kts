@@ -46,14 +46,6 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
-    // Robolectric (screen pictures) reads the app's resources.
-    testOptions { unitTests { isIncludeAndroidResources = true } }
-}
-
-// Screen pictures (ScreensTest) only run when asked: ./gradlew testDebugUnitTest -Pscreens
-tasks.withType<Test>().configureEach {
-    if (!project.hasProperty("screens")) exclude("**/ScreensTest*")
-    else systemProperty("screens.dir", layout.buildDirectory.dir("screens").get().asFile.absolutePath)
 }
 
 dependencies {
@@ -72,9 +64,4 @@ dependencies {
     implementation("androidx.fragment:fragment-ktx:1.8.6")
 
     testImplementation("junit:junit:4.13.2")
-    testImplementation(composeBom)
-    testImplementation("org.robolectric:robolectric:4.14.1")
-    testImplementation("androidx.test.ext:junit:1.2.1")
-    testImplementation("androidx.compose.ui:ui-test-junit4")
-    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
