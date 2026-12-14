@@ -18,6 +18,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -48,12 +49,19 @@ fun SubPageBar(
 ) {
     val bar = LocalPageBar.current
     val token = remember { Any() }
+    // The callers pass new lambdas on every recomposition: hand the bar stable wrappers that
+    // read the latest ones, or writing them into the bar would recompose the page forever.
+    val back by rememberUpdatedState(onBack)
+    val acts by rememberUpdatedState(actions)
+    val stableBack = remember { { back() } }
+    val stableActs = remember { val f: @Composable RowScope.() -> Unit = { acts?.invoke(this) }; f }
+    val hasActs = actions != null
     SideEffect {
         bar.owner = token
         bar.title = title
         bar.subtitle = subtitle
-        bar.onBack = onBack
-        bar.actions = actions
+        bar.onBack = stableBack
+        bar.actions = if (hasActs) stableActs else null
     }
     DisposableEffect(bar) {
         onDispose {
