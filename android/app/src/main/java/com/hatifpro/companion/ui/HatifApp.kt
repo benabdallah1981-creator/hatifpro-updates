@@ -66,6 +66,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -280,26 +281,9 @@ private fun MainScreen(repo: Repo, lock: AppLock, onAuthLost: () -> Unit, onSign
     val shop = rememberLoad(onAuthLost = onAuthLost, initial = { repo.cachedShop() }) { repo.shop() }
     val s: Shop = (shop.state as? Load.Ok)?.value ?: Shop("", "Hatif Pro", "", "دج")
 
+    val pageBar = remember { PageBar() }
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(s.name, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Color.White, maxLines = 1)
-                        Text(TABS[tab].title, fontSize = 12.sp, color = Color(0xFF93C5FD), fontWeight = FontWeight.SemiBold)
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { security = true }) {
-                        Icon(Icons.Filled.Settings, tr("الإعدادات"), tint = Color.White)
-                    }
-                    IconButton(onClick = { askLogout = true }) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, tr("خروج"), tint = Color.White)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = HP.Side, titleContentColor = Color.White),
-            )
-        },
+        topBar = { AppTopBar(pageBar, TABS[tab].title, s.name, onSettings = { security = true }, onLogout = { askLogout = true }) },
         bottomBar = {
             NavigationBar(containerColor = HP.Surface) {
                 TABS.forEachIndexed { i, t ->
@@ -316,6 +300,7 @@ private fun MainScreen(repo: Repo, lock: AppLock, onAuthLost: () -> Unit, onSign
         OfflineBanner { netScope.launch { runCatching { repo.ping() }; sendWaiting() } }
         if (tab == 0) UpdateBanner()
         // Soft cross-fade between tabs.
+        CompositionLocalProvider(LocalPageBar provides pageBar) {
         Crossfade(targetState = tab, animationSpec = tween(220), modifier = Modifier.weight(1f).fillMaxWidth(), label = "tab") { shown ->
             when (shown) {
                 0 -> DashboardScreen(repo, s, onAuthLost) { tab = it }
@@ -324,6 +309,7 @@ private fun MainScreen(repo: Repo, lock: AppLock, onAuthLost: () -> Unit, onSign
                 3 -> InventoryScreen(repo, s, onAuthLost)
                 4 -> DebtsScreen(repo, s, onAuthLost)
             }
+        }
         }
         }
     }
