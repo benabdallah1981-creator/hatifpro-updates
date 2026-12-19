@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -63,6 +64,7 @@ fun DashboardScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit, goTab: (Int)
     when (page) {
         "cash" -> { CashScreen(repo, shop, onAuthLost) { page = null }; return }
         "workers" -> { WorkersScreen(repo, shop, onAuthLost) { page = null }; return }
+        "stats" -> { StatsScreen(repo, shop, onAuthLost) { page = null }; return }
     }
     val l = rememberLoad(onAuthLost = onAuthLost, initial = { repo.cachedDashboard() }) { repo.dashboard() }
     val roleL = rememberLoad(onAuthLost = onAuthLost, initial = { repo.cachedRole() }) { repo.role() }
@@ -71,11 +73,13 @@ fun DashboardScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit, goTab: (Int)
         PullToRefreshBox(isRefreshing = l.refreshing, onRefresh = l.reload, modifier = Modifier.fillMaxSize()) {
             DashboardBody(d, shop.currency, goTab) {
                 // Desktop menu: the cash box for the admin and sellers, the workers for the admin only.
+                // Statistics: everything for the admin, sales and quantities for a seller.
                 if (role == "admin" || role == "seller") Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Shortcut(tr("الصندوق"), Icons.Filled.Payments, HP.Success, HP.Success50, Modifier.weight(1f)) { page = "cash" }
                     if (role == "admin") Shortcut(tr("العمال"), Icons.Filled.Groups, HP.Primary, HP.Primary50, Modifier.weight(1f)) { page = "workers" }
-                    else Spacer(Modifier.weight(1f))
+                    else Shortcut(tr("الإحصائيات"), Icons.Filled.BarChart, HP.Warning, HP.Warning50, Modifier.weight(1f)) { page = "stats" }
                 }
+                if (role == "admin") Shortcut(tr("الإحصائيات"), Icons.Filled.BarChart, HP.Warning, HP.Warning50, Modifier.fillMaxWidth()) { page = "stats" }
             }
         }
     }

@@ -127,7 +127,7 @@ private fun JSONObject.s(k: String): String = if (isNull(k)) "" else optString(k
 private fun JSONObject.sn(k: String): String? = if (isNull(k)) null else optString(k).takeIf { it.isNotBlank() }
 private fun JSONObject.d(k: String): Double = if (isNull(k)) 0.0 else optString(k).toDoubleOrNull() ?: 0.0
 
-private fun JSONObject.toProduct() = Product(
+internal fun JSONObject.toProduct() = Product(
     id = s("id"), name = s("name"), category = s("category"), brand = s("brand"), model = s("model"),
     barcode = s("barcode"), sku = s("sku"), location = s("location"),
     qty = d("qty"), minQty = d("min_qty"), cost = d("cost_price"), price = d("sell_price"),

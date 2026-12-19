@@ -112,7 +112,7 @@ private fun shortDay(epochDay: Long): String =
 /** From/to dates in one calendar; future days cannot be chosen. Both days count in full. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RangeDialog(from: Long?, to: Long?, onDismiss: () -> Unit, onPick: (Long, Long) -> Unit) {
+internal fun RangeDialog(from: Long?, to: Long?, onDismiss: () -> Unit, onPick: (Long, Long) -> Unit) {
     val todayMs = (LocalDate.now().toEpochDay() + 1) * 86_400_000L
     val state = rememberDateRangePickerState(
         initialSelectedStartDateMillis = from?.let { it * 86_400_000L },
