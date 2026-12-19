@@ -74,12 +74,11 @@ fun DashboardScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit, goTab: (Int)
             DashboardBody(d, shop.currency, goTab) {
                 // Desktop menu: the cash box for the admin and sellers, the workers for the admin only.
                 // Statistics: everything for the admin, sales and quantities for a seller.
-                if (role == "admin" || role == "seller") Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (role == "admin" || role == "seller") Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Shortcut(tr("الصندوق"), Icons.Filled.Payments, HP.Success, HP.Success50, Modifier.weight(1f)) { page = "cash" }
                     if (role == "admin") Shortcut(tr("العمال"), Icons.Filled.Groups, HP.Primary, HP.Primary50, Modifier.weight(1f)) { page = "workers" }
-                    else Shortcut(tr("الإحصائيات"), Icons.Filled.BarChart, HP.Warning, HP.Warning50, Modifier.weight(1f)) { page = "stats" }
+                    Shortcut(tr("الإحصائيات"), Icons.Filled.BarChart, HP.Primary, HP.Primary50, Modifier.weight(1f)) { page = "stats" }
                 }
-                if (role == "admin") Shortcut(tr("الإحصائيات"), Icons.Filled.BarChart, HP.Warning, HP.Warning50, Modifier.fillMaxWidth()) { page = "stats" }
             }
         }
     }
@@ -87,13 +86,13 @@ fun DashboardScreen(repo: Repo, shop: Shop, onAuthLost: () -> Unit, goTab: (Int)
 
 @Composable
 private fun Shortcut(title: String, icon: ImageVector, fg: Color, bg: Color, modifier: Modifier, onClick: () -> Unit) {
-    Row(
-        modifier.background(bg, RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Column(
+        modifier.background(bg, RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 6.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, null, tint = fg, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(10.dp))
-        Text(title, color = fg, fontWeight = FontWeight.Bold)
+        Icon(icon, null, tint = fg, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.height(6.dp))
+        Text(title, color = fg, fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 14.sp)
     }
 }
 
